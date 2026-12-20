@@ -1,0 +1,1 @@
+Get-Partition | Where-Object { $_.DriveLetter } | ForEach-Object { "$($_.DriveLetter),$($_.DiskNumber)" }
