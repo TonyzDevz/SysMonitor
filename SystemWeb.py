@@ -422,7 +422,7 @@ HTML = r"""<!DOCTYPE html>
   #menu{position:fixed;right:18px;top:64px;z-index:30;width:252px;display:none;
     background:rgba(12,12,20,.85);border:1px solid var(--line);border-radius:16px;padding:14px;
     backdrop-filter:blur(16px);box-shadow:0 18px 50px rgba(0,0,0,.55)}
-  html[data-theme="day"] #menu,html[data-theme="chrome"] #menu{background:rgba(255,255,255,.9)}
+  html[data-theme="day"] #menu{background:rgba(255,255,255,.9)}
   #menu.open{display:block;animation:rise .3s both}
   #menu h4{font-size:.62rem;letter-spacing:.22em;color:var(--c1);margin:4px 0 8px;font-weight:800}
   #menu h4+a{margin-top:14px}
@@ -437,25 +437,43 @@ HTML = r"""<!DOCTYPE html>
   .dotbtn{width:26px;height:26px;border-radius:50%;cursor:pointer;border:2px solid transparent;
     box-shadow:0 2px 8px rgba(0,0,0,.35)}
   .dotbtn.sel{border-color:#fff}
-  /* ---- liquid chrome theme ---- */
-  html[data-theme="chrome"]{--fg:#1d2129;--muted:#4b5563;--line:rgba(30,36,46,.28);
-    --panel:rgba(255,255,255,.55)}
+  /* ---- liquid chrome theme (mirror-polished, violet-lit, per reference art) ---- */
+  html[data-theme="chrome"]{--fg:#f2eefc;--muted:#a79bc4;--line:rgba(196,181,253,.30);
+    --panel:rgba(18,12,30,.60)}
   html[data-theme="chrome"] body{background:
-    linear-gradient(180deg,#e6e9ed 0%,#c3c8cf 28%,#989ea7 55%,#d3d7dc 82%,#eef0f3 100%) fixed}
-  html[data-theme="chrome"] .aurora i{opacity:.3;filter:blur(70px);mix-blend-mode:overlay}
+    radial-gradient(900px 500px at 50% 110%, rgba(124,58,237,.45), transparent 62%),
+    radial-gradient(720px 430px at 84% -10%, rgba(76,29,149,.32), transparent 60%),
+    #050308 fixed}
+  html[data-theme="chrome"] .aurora i{opacity:.5;mix-blend-mode:screen;filter:blur(80px)}
+  html[data-theme="chrome"] #menu{background:rgba(16,10,26,.92)}
   html[data-theme="chrome"] .card,html[data-theme="chrome"] .gauge-card{position:relative;overflow:hidden;
-    background:linear-gradient(135deg,rgba(255,255,255,.92),rgba(186,192,200,.78) 38%,
-      rgba(255,255,255,.88) 58%,rgba(150,156,165,.82));
-    border-color:rgba(255,255,255,.85)}
+    background:
+      linear-gradient(160deg, rgba(255,255,255,.30) 0%, rgba(255,255,255,.05) 18%,
+        rgba(10,6,18,.72) 42%, rgba(40,26,68,.55) 62%, rgba(255,255,255,.16) 88%,
+        rgba(255,255,255,.04) 100%),
+      linear-gradient(180deg,#17102a,#0b0714);
+    border-color:rgba(196,181,253,.45);
+    box-shadow:0 14px 40px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.5),
+      inset 0 -1px 0 rgba(124,58,237,.35)}
   html[data-theme="chrome"] .card::after,html[data-theme="chrome"] .gauge-card::after{
     content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
-    background:linear-gradient(120deg,transparent 32%,rgba(255,255,255,.6) 46%,
-      rgba(124,58,237,.16) 52%,transparent 64%);
-    background-size:260% 100%;animation:sheen 7s linear infinite}
-  @keyframes sheen{from{background-position:130% 0}to{background-position:-130% 0}}
-  html[data-theme="chrome"] nav{background:linear-gradient(180deg,#f2f4f6,#c9cdd3);
-    border-color:rgba(255,255,255,.9)}
-  html[data-theme="chrome"] nav button{color:#3d434c}
+    background:linear-gradient(115deg,transparent 38%,rgba(255,255,255,.75) 46%,
+      rgba(196,181,253,.35) 50%,rgba(255,255,255,.65) 54%,transparent 62%);
+    background-size:300% 100%;animation:sheen 6.5s linear infinite}
+  @keyframes sheen{from{background-position:150% 0}to{background-position:-150% 0}}
+  html[data-theme="chrome"] .brand{
+    background:linear-gradient(180deg,#ffffff 0%,#c4b5fd 22%,#4c1d95 46%,#e9e4f7 60%,
+      #8b7bd8 78%,#f5f3ff 100%);
+    -webkit-background-clip:text;background-clip:text;
+    filter:drop-shadow(0 2px 8px rgba(124,58,237,.6))}
+  html[data-theme="chrome"] .card .val{
+    background:linear-gradient(180deg,#ffffff 0%,#c4b5fd 40%,#6d28d9 60%,#ede9fe 84%);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    filter:drop-shadow(0 1px 5px rgba(124,58,237,.55))}
+  html[data-theme="chrome"] nav{background:linear-gradient(180deg,rgba(32,22,52,.88),rgba(12,8,20,.92));
+    border-color:rgba(196,181,253,.35)}
+  html[data-theme="chrome"] nav button{color:#bfb3dd}
+  html[data-theme="chrome"] nav button:hover{color:#fff;background:rgba(196,181,253,.10)}
   /* ---- basalt theme (volcanic obsidian) ---- */
   html[data-theme="basalt"]{--bg:#0c0c10;--panel:rgba(255,255,255,.035);
     --line:rgba(255,122,69,.16);--fg:#f3ede7;--muted:#9a8f86}
@@ -794,7 +812,7 @@ const C={grid:'rgba(255,255,255,.06)',muted:'#8b90a8',fg:'#eef0f8',
 const THEMES=[
   ['night','Night','linear-gradient(135deg,#07070d,#22d3ee)'],
   ['day','Day','linear-gradient(135deg,#e8eef7,#a5b4fc)'],
-  ['chrome','Liquid Chrome','linear-gradient(135deg,#f8fafc,#94a3b8 45%,#e2e8f0 60%,#64748b)'],
+  ['chrome','Liquid Chrome','linear-gradient(135deg,#0b0714,#c4b5fd 45%,#4c1d95 62%,#e9e4f7)'],
   ['basalt','Basalt','linear-gradient(135deg,#0c0c10,#7c2d12 60%,#ff7a45)'],
 ];
 const ACCENTS=[
@@ -811,11 +829,11 @@ try{
 }catch(e){}
 function themePalette(m){
   const day=m==='day', chrome=m==='chrome';
-  C.grid = chrome?'rgba(30,36,46,.14)': day?'rgba(20,30,60,.10)':'rgba(255,255,255,.06)';
-  C.muted= chrome?'#4b5563': day?'#5a6478':'#8b90a8';
-  C.fg   = chrome?'#1d2129': day?'#161d2e':'#eef0f8';
-  C.badge= (day||chrome)?'rgba(255,255,255,.9)':'rgba(10,10,18,.85)';
-  C.track= chrome?'rgba(30,36,46,.14)': day?'rgba(20,30,60,.10)':'rgba(255,255,255,.08)';
+  C.grid = chrome?'rgba(196,181,253,.18)': day?'rgba(20,30,60,.10)':'rgba(255,255,255,.06)';
+  C.muted= chrome?'#a79bc4': day?'#5a6478':'#8b90a8';
+  C.fg   = chrome?'#f2eefc': day?'#161d2e':'#eef0f8';
+  C.badge= chrome?'rgba(12,8,20,.88)': day?'rgba(255,255,255,.9)':'rgba(10,10,18,.85)';
+  C.track= chrome?'rgba(196,181,253,.22)': day?'rgba(20,30,60,.10)':'rgba(255,255,255,.08)';
 }
 function applyAll(redraw){
   document.documentElement.dataset.theme=mode;
