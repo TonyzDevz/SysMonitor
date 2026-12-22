@@ -1177,6 +1177,7 @@ function taskSync(){
 function xpRender(id){
   const body=$('xwb-'+id);
   if(!body||!LAST_SNAP) return;
+  const keep=body.scrollTop;          // stable view: remember scroll over updates
   const d=LAST_SNAP.snap;
   if(id==='cpu'){
     body.innerHTML='<h4>'+(d.cpu.model||'CPU')+'</h4>'+
@@ -1222,6 +1223,10 @@ function xpRender(id){
       '<div style="font-size:40px">🗑️</div>This folder is empty.<br>'+
       '<span style="color:#5a6472">'+(d.drives||[]).length+' drives mounted · nothing to restore</span></div>';
   }
+  // restore the scroll position once new content (and any images) is in place
+  body.querySelectorAll('img').forEach(im=>
+    im.addEventListener('load',()=>{ body.scrollTop=keep; }));
+  body.scrollTop=keep;
 }
 /* desktop icons (double-click to launch) */
 const dock=$('xpdock');
