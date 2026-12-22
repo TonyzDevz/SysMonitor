@@ -21,11 +21,36 @@ from PIL import Image
 PORT = 5072
 UPDATE_INTERVAL = 2.0
 HISTORY = 60
-MONITOR_DRIVES = ["C:\\", "E:\\", "F:\\"]
+
+
+def detect_drives():
+    """Every mounted local volume, sorted by letter (['C:\\', 'E:\\', ...])."""
+    out = set()
+    for p in psutil.disk_partitions(all=False):
+        if not p.fstype or p.fstype.upper() == "CDROM":
+            continue
+        m = re.fullmatch(r"([A-Z]):\\?", p.device)
+        if m:
+            out.add(m.group(1) + ":\\")
+    return sorted(out)
+
+
+MONITOR_DRIVES = _drives = detect_drives()
 
 _lock = threading.Lock()
 _state = {"snap": None, "history": {}}
 _net_prev = None  # (timestamp, bytes_recv, bytes_sent) for speed calculation
+_screen_count = 1
+
+
+def ensure_history():
+    """Grow the history dict when drives are hot-added."""
+    for d in _drives:
+        for key in (d, d[0] + "_read", d[0] + "_write"):
+            if key not in _history:
+                _history[key] = deque(maxlen=HISTORY)
+
+
 _history = {
     "cpu": deque(maxlen=HISTORY),
     "ram": deque(maxlen=HISTORY),
@@ -33,9 +58,9 @@ _history = {
     "vram": deque(maxlen=HISTORY),
     "net_down": deque(maxlen=HISTORY),
     "net_up": deque(maxlen=HISTORY),
-    **{d: deque(maxlen=HISTORY) for d in MONITOR_DRIVES},
-    **{f"{d[0]}_read": deque(maxlen=HISTORY) for d in MONITOR_DRIVES},
-    **{f"{d[0]}_write": deque(maxlen=HISTORY) for d in MONITOR_DRIVES},
+    **{d: deque(maxlen=HISTORY) for d in _drives},
+    **{f"{d[0]}_read": deque(maxlen=HISTORY) for d in _drives},
+    **{f"{d[0]}_write": deque(maxlen=HISTORY) for d in _drives},
 }
 
 _io_prev = None   # (timestamp, per-disk counters) for per-drive read/write speed
@@ -127,18 +152,63 @@ def fmt_bytes(n):
     return f"{n / (1 << 10):.1f} KB"
 
 
+_CPU_MODEL = None
+
+
+def cpu_model():
+    """Full OS-reported CPU name (registry), cached for the process lifetime."""
+    global _CPU_MODEL
+    if _CPU_MODEL is None:
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                                r"HARDWARE\DESCRIPTION\SYSTEM\CentralProcessor\0") as k:
+                _CPU_MODEL = winreg.QueryValueEx(k, "ProcessorNameString")[0].strip()
+        except Exception:
+            _CPU_MODEL = None
+    return _CPU_MODEL
+
+
+_GPU_FALLBACK = None
+
+
+def _gpu_fallback():
+    """Non-NVIDIA GPU discovery via CIM: name + adapter RAM, cached."""
+    global _GPU_FALLBACK
+    if _GPU_FALLBACK is None:
+        try:
+            out = subprocess.check_output(
+                ["powershell", "-NoProfile", "-Command",
+                 "Get-CimInstance Win32_VideoController | Select-Object -First 1 | "
+                 "For-Object { $_.Name + '|' + $_.AdapterRAM }"],
+                timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
+            name, ram = out.decode().strip().splitlines()[0].split("|")
+            _GPU_FALLBACK = {"name": name.strip(),
+                             "vram_total_mb": (int(ram) / 1048576
+                                               if ram.strip().isdigit() else None)}
+        except Exception:
+            _GPU_FALLBACK = False
+    return _GPU_FALLBACK or None
+
+
 def get_gpu_stats():
     try:
         out = subprocess.check_output(
             ["nvidia-smi",
-             "--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu",
+             "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
              "--format=csv,noheader,nounits"],
             timeout=4, creationflags=subprocess.CREATE_NO_WINDOW)
         line = out.decode("utf-8").strip().splitlines()[0]
-        util, used, total, temp = [float(x.strip()) for x in line.split(",")]
-        return {"util": util, "vram_used_mb": used, "vram_total_mb": total,
-                "temp": temp}
+        name, util, used, total, temp = line.split(",")
+        return {"name": name.strip(), "util": float(util),
+                "vram_used_mb": float(used), "vram_total_mb": float(total),
+                "temp": float(temp)}
     except Exception:
+        fb = _gpu_fallback()
+        if fb:
+            return {"name": fb["name"], "util": None, "vram_used_mb": None,
+                    "vram_total_mb": fb["vram_total_mb"], "temp": None,
+                    "fallback": True}
         return None
 
 
@@ -154,14 +224,17 @@ def sample():
         "time": time.strftime("%H:%M:%S"),
         "cpu": {"pct": cpu_pct, "per_core": per_core,
                 "freq_ghz": round(freq / 1000, 2),
-                "cores": psutil.cpu_count()},
+                "cores": psutil.cpu_count(),
+                "model": cpu_model()},
         "ram": {"used": mem.used, "total": mem.total, "avail": mem.available,
                 "pct": mem.percent},
         "swap": {"used": swap.used, "total": swap.total, "pct": swap.percent},
         "gpu": get_gpu_stats(),
+        "drives": list(_drives),
+        "screens": _screen_count,
         "disks": {},
     }
-    for drive in MONITOR_DRIVES:
+    for drive in _drives:
         try:
             u = psutil.disk_usage(drive)
             snap["disks"][drive] = {
@@ -177,7 +250,7 @@ def sample():
     if _io_prev:
         dt = max(now_t - _io_prev[0], 0.001)
         snap["io"] = {}
-        for drive in MONITOR_DRIVES:
+        for drive in _drives:
             key = dmap.get(drive)
             if key and key in dio and key in _io_prev[1]:
                 cur, prev = dio[key], _io_prev[1][key]
@@ -216,7 +289,7 @@ def sample():
     else:
         _history["gpu"].append(0)
         _history["vram"].append(0)
-    for d in MONITOR_DRIVES:
+    for d in _drives:
         _history[d].append(snap["disks"][d]["pct"] if snap["disks"][d] else 0)
         io_d = (snap.get("io") or {}).get(d)
         _history[d[0] + "_read"].append(io_d["read_mbps"] if io_d else 0)
@@ -239,6 +312,11 @@ def sampler_loop():
             ticks += 1
             if ticks % 5 == 0:      # persist history every ~10s
                 save_history()
+            if ticks % 15 == 0:     # hot-plug: re-detect drives every ~30s
+                nd = detect_drives()
+                if nd != _drives:
+                    _drives[:] = nd
+                    ensure_history()
         except Exception:
             pass
         time.sleep(UPDATE_INTERVAL)
@@ -272,6 +350,7 @@ def _screen_err(idx, exc):
 
 def screen_loop():
     """Capture every monitor periodically and cache a JPEG each."""
+    global _screen_count
     time.sleep(4)  # let the desktop settle after login
     sct = mss.MSS()
     while True:
@@ -290,6 +369,7 @@ def screen_loop():
             time.sleep(SCREEN_INTERVAL)
             continue
         for idx, mon in enumerate(sct.monitors[1:], start=1):
+            _screen_count = len(sct.monitors) - 1
             try:
                 shot = sct.grab(mon)
                 img = Image.frombytes("RGB", shot.size, shot.rgb)
@@ -611,6 +691,8 @@ HTML = r"""<!DOCTYPE html>
         <div class="sub" id="cpu-sub"></div><div class="bar"><i id="cpu-bar"></i></div></div>
       <div class="card"><h3>Speed</h3><div class="val" id="cpu-freq">--</div>
         <div class="sub" id="cpu-cores"></div></div>
+      <div class="card"><h3>Processor</h3>
+        <div class="sub" id="cpu-model" style="font-size:.92rem;color:var(--fg);white-space:normal;line-height:1.45">detecting…</div></div>
     </div>
     <canvas class="chart" id="cpu-chart"></canvas>
     <h2 class="section">Per-core load</h2>
@@ -646,17 +728,8 @@ HTML = r"""<!DOCTYPE html>
     <div class="cards"><div class="card" style="flex:2">
       <h3>All drives</h3><div class="sub" id="disk-summary-text" style="font-size:.95rem;color:var(--fg)">—</div>
     </div></div>
-    <div class="cards">
-      <div class="card"><h3>Drive C:</h3><div class="val" id="c-val">--</div>
-        <div class="sub" id="c-sub"></div><div class="bar"><i id="c-bar"></i></div></div>
-      <div class="card"><h3>Drive E:</h3><div class="val" id="e-val">--</div>
-        <div class="sub" id="e-sub"></div><div class="bar"><i id="e-bar"></i></div></div>
-      <div class="card"><h3>Drive F:</h3><div class="val" id="f-val">--</div>
-        <div class="sub" id="f-sub"></div><div class="bar"><i id="f-bar"></i></div></div>
-    </div>
-    <canvas class="chart" id="c-chart"></canvas>
-    <canvas class="chart" id="e-chart"></canvas>
-    <canvas class="chart" id="f-chart"></canvas>
+    <div class="cards" id="diskCards"></div>
+    <div id="diskCharts"></div>
   </div>
 
   <div class="tab" id="tab-wifi">
@@ -679,20 +752,11 @@ HTML = r"""<!DOCTYPE html>
   </div>
 
   <div class="tab" id="tab-screen">
-    <div class="cards">
-      <div class="card screen-card" style="flex:1;padding:10px">
-        <h3>Monitor 1</h3>
-        <img id="screen1-img" alt="screen 1">
-        <div class="sub" id="screen1-sub" style="margin-top:8px">waiting for capture…</div>
-        <div class="sub" id="screen1-time"></div>
-      </div>
-      <div class="card screen-card" style="flex:1;padding:10px">
-        <h3>Monitor 2</h3>
-        <img id="screen2-img" alt="screen 2">
-        <div class="sub" id="screen2-sub" style="margin-top:8px">waiting for capture…</div>
-        <div class="sub" id="screen2-time"></div>
-      </div>
-    </div>
+    <div class="cards"><div class="card" style="flex:2">
+      <h3>Detected monitors</h3>
+      <div class="sub" id="screen-summary" style="font-size:.95rem;color:var(--fg)">scanning…</div>
+    </div></div>
+    <div class="cards" id="screenCards"></div>
   </div>
 
   <footer>
@@ -972,6 +1036,38 @@ document.addEventListener('click',e=>{
 });
 applyAll(false);
 
+/* ---- dynamic hardware UI builders ---- */
+function ensureDiskUI(drives){
+  const wrap=$('diskCards'), charts=$('diskCharts');
+  drives.forEach(k=>{
+    const L=k[0];
+    if($('dval-'+L)) return;
+    const card=document.createElement('div');
+    card.className='card';
+    card.innerHTML='<h3>Drive '+L+':</h3><div class="val" id="dval-'+L+'">--</div>'+
+      '<div class="sub" id="dsub-'+L+'"></div><div class="bar"><i id="dbar-'+L+'"></i></div>';
+    wrap.appendChild(card);
+    const cv=document.createElement('canvas');
+    cv.className='chart'; cv.id='dchart-'+L;
+    charts.appendChild(cv);
+  });
+}
+let LAST_SNAP=null;
+function ensureScreenUI(n){
+  const wrap=$('screenCards');
+  while(wrap.children.length<n){
+    const i=wrap.children.length+1;
+    const card=document.createElement('div');
+    card.className='card screen-card';
+    card.style.flex='1'; card.style.padding='10px';
+    card.innerHTML='<h3>Monitor '+i+'</h3><img id="screen'+i+'-img" alt="screen '+i+'">'+
+      '<div class="sub" id="screen'+i+'-sub" style="margin-top:8px">waiting for capture…</div>'+
+      '<div class="sub" id="screen'+i+'-time"></div>';
+    wrap.appendChild(card);
+  }
+  while(wrap.children.length>n) wrap.removeChild(wrap.lastChild);
+}
+
 /* ---- tabs ---- */
 const tabEls=document.querySelectorAll('.tab');
 document.querySelectorAll('nav button').forEach(b=>{
@@ -1011,6 +1107,7 @@ window.addEventListener('unhandledrejection',e=>reportDebug('REJECT: '+e.reason)
 async function refresh(){
   try{
     const r=await fetch('/api'); const d=await r.json(); const h=d.history;
+    LAST_SNAP=d;
     $('clock').textContent='updated '+d.snap.time;
     const hhmm=d.snap.time.split(':');
     const hr=parseInt(hhmm[0],10);
@@ -1023,6 +1120,8 @@ async function refresh(){
     set('cpu-sub','avg over '+cpu.cores+' logical cores');
     set('cpu-freq',cpu.freq_ghz.toFixed(2)+' GHz');
     set('cpu-cores',cpu.cores+' logical cores');
+    const cmEl=$('cpu-model');
+    if(cmEl){ cmEl.textContent=cpu.model||'unknown processor'; cmEl.title=cpu.model||''; }
     drawChart('cpu-chart',h.cpu,ACC.c1,'CPU',false);
     drawCoresChart(cpu.per_core);
 
@@ -1093,30 +1192,44 @@ async function refresh(){
         '\nSignal:   '+w.signal+'% (RSSI '+w.rssi+' dBm)');
     }
 
-    // Storage
+    // Storage — one card + activity chart per detected drive
+    const drives=d.snap.drives||[];
     const summary=[];
-    ['C:','E:','F:'].forEach(k=>{
+    ensureDiskUI(drives);
+    drives.forEach(k=>{
       try{
-        const p=k[0]+':\\';
-        const dv=d.snap.disks[p];
-        const L=k[0].toLowerCase();
-        if(!dv){ set(L+'-val','N/A'); set(L+'-sub','drive not available'); bar(L+'-bar',0); return; }
-        set(L+'-val',dv.pct.toFixed(0)+'%',colFor(dv.pct)); bar(L+'-bar',dv.pct);
-        const io=d.snap.io&&d.snap.io[p];
+        const L=k[0];                      // backend history keys use the raw letter
+        const dv=(d.snap.disks||{})[k];
+        const valEl=$('dval-'+L), subEl=$('dsub-'+L), barEl=$('dbar-'+L);
+        if(!valEl) return;
+        if(!dv){ valEl.textContent='N/A'; subEl.textContent='drive not available';
+                 barEl.style.width='0%'; return; }
+        valEl.textContent=dv.pct.toFixed(0)+'%'; valEl.style.color=colFor(dv.pct);
+        barEl.style.width=Math.min(dv.pct,100)+'%';
+        const io=d.snap.io&&d.snap.io[k];
         const rate=io?('  ·  ↓ '+io.read_mbps.toFixed(1)+' read / ↑ '+io.write_mbps.toFixed(1)+' write MB/s'):'  ·  measuring…';
-        set(L+'-sub',fmtB(dv.used)+' used · '+fmtB(dv.free)+' free'+rate);
-        drawDualChart(L+'-chart',h[L+'_read']||[],h[L+'_write']||[],'Drive '+k+' activity');
-        summary.push(k+' '+dv.pct.toFixed(0)+'%');
+        subEl.textContent=fmtB(dv.used)+' used · '+fmtB(dv.free)+' free'+rate;
+        drawDualChart('dchart-'+L,h[L+'_read']||[],h[L+'_write']||[],'Drive '+k+' activity');
+        summary.push(k[0]+': '+dv.pct.toFixed(0)+'%');
       }catch(err){ reportDebug('DISK LOOP '+k+' THREW: '+err.message); }
     });
-    set('disk-summary-text',summary.join('  ·  '));
+    set('disk-summary-text',drives.length+' drive'+(drives.length===1?'':'s')+
+      ' detected · '+summary.join('  ·  '));
+
+    // Screens — one live card per detected monitor
+    const ns=d.snap.screens||1;
+    const ssEl=$('screen-summary');
+    if(ssEl) ssEl.textContent=ns+' monitor'+(ns===1?'':'s')+' detected · capturing every 4s';
   }catch(e){ reportDebug('REFRESH THREW: '+e.message+' | '+((e.stack||'').split('\n')[1]||'')); }
 }
 function updateScreen(){
   const tab=$('tab-screen');
-  if(!tab||!tab.classList.contains('active')) return;
+  if(!tab||!tab.classList.contains('active')||!LAST_SNAP) return;
+  const n=LAST_SNAP.snap.screens||1;
+  ensureScreenUI(n);
   const pair=(num,path)=>{
     const img=$('screen'+num+'-img');
+    if(!img) return;
     const probe=new Image();
     probe.onload=()=>{
       img.src=probe.src;
@@ -1127,7 +1240,7 @@ function updateScreen(){
     probe.onerror=()=>{};
     probe.src=path+'?t='+Date.now();
   };
-  pair(1,'/screen.jpg'); pair(2,'/screen2.jpg');
+  for(let i=1;i<=n;i++) pair(i, i===1?'/screen.jpg':'/screen'+i+'.jpg');
 }
 setInterval(updateScreen,4000);
 refresh();
