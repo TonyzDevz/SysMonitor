@@ -144,11 +144,29 @@ whichever file is in place). Full history is in git — `git log` /
 - Git push complains about hash algorithm → the remote uses SHA-256;
   `git init --object-format=sha256` + `git fast-import` preserves history.
 
-## Version
+## Version definition
 
-**V3.000 — Aurora Glass Edition**, extended with hardware auto-detection
-(drives / screens / CPU model / GPU), the Windows XP desktop mode with
-windowed apps, theme customization menu, and scroll-stable live windows.
-Milestones: hardware auto-detection · XP desktop + window manager · theme
-menu (5 themes + accents) · Tahoma webfont · V2.209.x storage charts, dual
-monitor capture, history persistence · V2.209 initial release.
+**Product name (formal, official):** *SysMonitor — Aurora Glass Edition*
+**Version:** **1.1** — the permanent formal version of the product.
+**Supersedes:** V2.209, which is retired. 2.209 lives on only as the
+**"Basalt Abliterated" legacy line**: the archived lineage (the AI model
+lineage that authored it) preserved as `SystemWeb_v2.py`, git tag `v2.209`,
+and the git history. It receives no further feature work; bugs critical
+enough to matter are ported forward into 1.1.
+
+Versioning policy from here on: semantic `major.minor`. 1.1 is the baseline;
+the internal iteration numbers used during development (V2.209.x, V3.000)
+are folded into this line and no longer appear in the product UI.
+
+Legacy transition dependencies that **are** maintained across 2.209 → 1.1
+(all preserved in the current build): the watchdog contract
+(`SystemWeb_watch.vbs` + Startup-folder shortcut), the `SystemWeb_history.json`
+schema, the `/api` JSON shape (now with an added `product` identity block),
+port 5072, the `/screen*.jpg` and
+`/fonts/*` endpoint names, and the rollback files (`SystemWeb_v1.py`,
+`SystemWeb_v2.py`).
+
+Milestones: hardware auto-detection (drives / screens / CPU model / GPU) ·
+Windows XP desktop mode + window manager · theme customization menu ·
+Tahoma webfont · V2.209.x storage charts, dual monitor capture, history
+persistence · V2.209 initial release.

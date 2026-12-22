@@ -1,8 +1,16 @@
 """
 System Monitor - Web version
-Serves a mobile-friendly dashboard so phones on the same Wi-Fi can view it.
+===========================
+Formal product name : SysMonitor — Aurora Glass Edition
+Formal version      : 1.1  (PERMANENT — supersedes 2.209)
+Legacy line         : V2.209 is retired; preserved as the
+                      "Basalt Abliterated" legacy lineage (SystemWeb_v2.py,
+                      git tag v2.209). It is effectively abliterated from the
+                      active product line: archived, tag-only, no maintenance.
+
+Serves a dashboard so phones on the same Wi-Fi can view it.
 Usage:  python SystemWeb.py    ->  http://<PC-IP>:5072
-API:    http://<PC-IP>:5072/api  (JSON snapshot + history)
+API:    http://<PC-IP>:5072/api  (JSON snapshot + history + product identity)
 """
 import io
 import json
@@ -21,6 +29,9 @@ from PIL import Image
 PORT = 5072
 UPDATE_INTERVAL = 2.0
 HISTORY = 60
+PRODUCT_NAME = "SysMonitor — Aurora Glass Edition"
+VERSION = "1.1"          # permanent formal version (supersedes 2.209)
+SUPERSEDES = "2.209 (archived as the 'Basalt Abliterated' legacy line)"
 
 
 def detect_drives():
@@ -397,7 +408,7 @@ HTML = r"""<!DOCTYPE html>
 <link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik+Bubbles&display=swap" rel="stylesheet">
-<title>SysMonitor V3</title>
+<title>SysMonitor · Aurora Glass Edition</title>
 <style>
   :root{
     --bg:#07070d; --panel:rgba(255,255,255,.045); --line:rgba(255,255,255,.09);
@@ -677,7 +688,7 @@ HTML = r"""<!DOCTYPE html>
 <div class="shell">
   <header>
     <span class="brand">SYSMONITOR</span>
-    <span class="ver">V3.000</span>
+    <span class="ver" title="Aurora Glass Edition 1.1 — permanent version, supersedes 2.209">V1.1</span>
     <span class="spacer"></span>
     <button class="pill" id="themeBtn">🎨 Customize</button>
     <span class="pill"><span class="dot"></span><span id="clock">connecting…</span></span>
@@ -792,7 +803,7 @@ HTML = r"""<!DOCTYPE html>
   </div>
 
   <footer>
-    <span>SYSMONITOR V3.000 · AURORA GLASS EDITION</span>
+    <span>SYSMONITOR · AURORA GLASS EDITION · V1.1</span>
     <span>psutil + nvidia-smi · 2s POLL · TAILNET READY</span>
   </footer>
 </div>
@@ -1468,7 +1479,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api":
             with _lock:
                 body = json.dumps({"snap": _state["snap"],
-                                   "history": _state["history"]}).encode()
+                                   "history": _state["history"],
+                                   "product": {"name": PRODUCT_NAME,
+                                               "version": VERSION,
+                                               "supersedes": SUPERSEDES}}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")
