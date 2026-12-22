@@ -418,6 +418,50 @@ HTML = r"""<!DOCTYPE html>
   html[data-theme="day"] nav button:hover{color:#161d2e;background:rgba(20,30,60,.06)}
   #themeBtn{cursor:pointer;font-weight:700;color:var(--fg)}
   #themeBtn:hover{border-color:rgba(34,211,238,.5)}
+  /* ---- customization menu ---- */
+  #menu{position:fixed;right:18px;top:64px;z-index:30;width:252px;display:none;
+    background:rgba(12,12,20,.85);border:1px solid var(--line);border-radius:16px;padding:14px;
+    backdrop-filter:blur(16px);box-shadow:0 18px 50px rgba(0,0,0,.55)}
+  html[data-theme="day"] #menu,html[data-theme="chrome"] #menu{background:rgba(255,255,255,.9)}
+  #menu.open{display:block;animation:rise .3s both}
+  #menu h4{font-size:.62rem;letter-spacing:.22em;color:var(--c1);margin:4px 0 8px;font-weight:800}
+  #menu h4+a{margin-top:14px}
+  #menu h4:nth-of-type(2){margin-top:16px}
+  .swatches{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .swatch{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;cursor:pointer;
+    border:1px solid var(--line);background:rgba(128,128,148,.08);color:var(--fg);
+    font-size:.72rem;font-weight:700;font-family:inherit}
+  .swatch i{width:16px;height:16px;border-radius:50%;flex:none;border:1px solid rgba(128,128,148,.35)}
+  .swatch.sel{border-color:var(--c1);box-shadow:0 0 0 1px var(--c1)}
+  .dots{display:flex;gap:10px}
+  .dotbtn{width:26px;height:26px;border-radius:50%;cursor:pointer;border:2px solid transparent;
+    box-shadow:0 2px 8px rgba(0,0,0,.35)}
+  .dotbtn.sel{border-color:#fff}
+  /* ---- liquid chrome theme ---- */
+  html[data-theme="chrome"]{--fg:#1d2129;--muted:#4b5563;--line:rgba(30,36,46,.28);
+    --panel:rgba(255,255,255,.55)}
+  html[data-theme="chrome"] body{background:
+    linear-gradient(180deg,#e6e9ed 0%,#c3c8cf 28%,#989ea7 55%,#d3d7dc 82%,#eef0f3 100%) fixed}
+  html[data-theme="chrome"] .aurora i{opacity:.3;filter:blur(70px);mix-blend-mode:overlay}
+  html[data-theme="chrome"] .card,html[data-theme="chrome"] .gauge-card{position:relative;overflow:hidden;
+    background:linear-gradient(135deg,rgba(255,255,255,.92),rgba(186,192,200,.78) 38%,
+      rgba(255,255,255,.88) 58%,rgba(150,156,165,.82));
+    border-color:rgba(255,255,255,.85)}
+  html[data-theme="chrome"] .card::after,html[data-theme="chrome"] .gauge-card::after{
+    content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+    background:linear-gradient(120deg,transparent 32%,rgba(255,255,255,.6) 46%,
+      rgba(124,58,237,.16) 52%,transparent 64%);
+    background-size:260% 100%;animation:sheen 7s linear infinite}
+  @keyframes sheen{from{background-position:130% 0}to{background-position:-130% 0}}
+  html[data-theme="chrome"] nav{background:linear-gradient(180deg,#f2f4f6,#c9cdd3);
+    border-color:rgba(255,255,255,.9)}
+  html[data-theme="chrome"] nav button{color:#3d434c}
+  /* ---- basalt theme (volcanic obsidian) ---- */
+  html[data-theme="basalt"]{--bg:#0c0c10;--panel:rgba(255,255,255,.035);
+    --line:rgba(255,122,69,.16);--fg:#f3ede7;--muted:#9a8f86}
+  html[data-theme="basalt"] .aurora i:nth-child(1){background:radial-gradient(circle,#7c2d12,transparent 65%)}
+  html[data-theme="basalt"] .aurora i:nth-child(2){background:radial-gradient(circle,#4c1d95,transparent 65%)}
+  html[data-theme="basalt"] .aurora i:nth-child(3){background:radial-gradient(circle,#7f1d1d,transparent 65%)}
 </style>
 </head>
 <body>
@@ -427,8 +471,14 @@ HTML = r"""<!DOCTYPE html>
     <span class="brand">SYSMONITOR</span>
     <span class="ver">V3.000</span>
     <span class="spacer"></span>
-    <button class="pill" id="themeBtn">☀️ Day</button>
+    <button class="pill" id="themeBtn">🎨 Customize</button>
     <span class="pill"><span class="dot"></span><span id="clock">connecting…</span></span>
+    <div id="menu">
+      <h4>THEME</h4>
+      <div class="swatches" id="themeSwatches"></div>
+      <h4>ACCENT</h4>
+      <div class="dots" id="accentDots"></div>
+    </div>
   </header>
 
   <nav>
@@ -590,7 +640,7 @@ function drawGauge(id,pct,color){
   ctx.strokeStyle=C.track;
   ctx.beginPath(); ctx.arc(cx,cy,r,a0,a1); ctx.stroke();
   const grad=ctx.createLinearGradient(0,0,s,s);
-  grad.addColorStop(0,'#22d3ee'); grad.addColorStop(1,color);
+  grad.addColorStop(0,ACC.c1); grad.addColorStop(1,color);
   ctx.strokeStyle=grad; ctx.shadowColor=color; ctx.shadowBlur=12;
   ctx.beginPath();
   ctx.arc(cx,cy,r,a0,a0+(a1-a0)*Math.min(Math.max(pct,0),100)/100);
@@ -738,28 +788,77 @@ function drawCoresChart(vals){
   ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.drawImage(off,0,0); ctx.restore();
 }
 
-/* ---- day / night theme ---- */
+/* ---- customization menu: themes + accents ---- */
 const C={grid:'rgba(255,255,255,.06)',muted:'#8b90a8',fg:'#eef0f8',
          badge:'rgba(10,10,18,.85)',track:'rgba(255,255,255,.08)'};
-let mode='night';
-try{ mode = localStorage.getItem('sysmon-theme') || 'night'; }catch(e){}
-function applyMode(m){
-  mode=m;
-  document.documentElement.dataset.theme=m;
-  const day=m==='day';
-  C.grid = day?'rgba(20,30,60,.10)':'rgba(255,255,255,.06)';
-  C.muted= day?'#5a6478':'#8b90a8';
-  C.fg   = day?'#161d2e':'#eef0f8';
-  C.badge= day?'rgba(255,255,255,.9)':'rgba(10,10,18,.85)';
-  C.track= day?'rgba(20,30,60,.10)':'rgba(255,255,255,.08)';
-  $('themeBtn').textContent = day ? '🌙 Night' : '☀️ Day';
-  try{ localStorage.setItem('sysmon-theme',m); }catch(e){}
+const THEMES=[
+  ['night','Night','linear-gradient(135deg,#07070d,#22d3ee)'],
+  ['day','Day','linear-gradient(135deg,#e8eef7,#a5b4fc)'],
+  ['chrome','Liquid Chrome','linear-gradient(135deg,#f8fafc,#94a3b8 45%,#e2e8f0 60%,#64748b)'],
+  ['basalt','Basalt','linear-gradient(135deg,#0c0c10,#7c2d12 60%,#ff7a45)'],
+];
+const ACCENTS=[
+  ['aurora',['#22d3ee','#a78bfa','#f472b6']],
+  ['violet',['#8b5cf6','#d946ef','#f472b6']],
+  ['ember',['#ff7a45','#fbbf24','#fb7185']],
+  ['mint',['#34d399','#22d3ee','#a3e635']],
+];
+let ACC={c1:ACCENTS[0][1][0],c2:ACCENTS[0][1][1],c3:ACCENTS[0][1][2]};
+let mode='night', accent='aurora';
+try{
+  mode=localStorage.getItem('sysmon-theme')||'night';
+  accent=localStorage.getItem('sysmon-accent')||'aurora';
+}catch(e){}
+function themePalette(m){
+  const day=m==='day', chrome=m==='chrome';
+  C.grid = chrome?'rgba(30,36,46,.14)': day?'rgba(20,30,60,.10)':'rgba(255,255,255,.06)';
+  C.muted= chrome?'#4b5563': day?'#5a6478':'#8b90a8';
+  C.fg   = chrome?'#1d2129': day?'#161d2e':'#eef0f8';
+  C.badge= (day||chrome)?'rgba(255,255,255,.9)':'rgba(10,10,18,.85)';
+  C.track= chrome?'rgba(30,36,46,.14)': day?'rgba(20,30,60,.10)':'rgba(255,255,255,.08)';
 }
-$('themeBtn').addEventListener('click',()=>{
-  applyMode(mode==='day'?'night':'day');
-  refresh();                       // redraw every chart with the new palette
+function applyAll(redraw){
+  document.documentElement.dataset.theme=mode;
+  const a=ACCENTS.find(x=>x[0]===accent)||ACCENTS[0];
+  ACC={c1:a[1][0],c2:a[1][1],c3:a[1][2]};
+  const st=document.documentElement.style;
+  st.setProperty('--c1',ACC.c1); st.setProperty('--c2',ACC.c2); st.setProperty('--c3',ACC.c3);
+  themePalette(mode);
+  try{
+    localStorage.setItem('sysmon-theme',mode);
+    localStorage.setItem('sysmon-accent',accent);
+  }catch(e){}
+  document.querySelectorAll('#themeSwatches .swatch').forEach(el=>el.classList.toggle('sel',el.dataset.k===mode));
+  document.querySelectorAll('#accentDots .dotbtn').forEach(el=>el.classList.toggle('sel',el.dataset.k===accent));
+  if(redraw) refresh();
+}
+const swWrap=$('themeSwatches');
+THEMES.forEach(t=>{
+  const b=document.createElement('button');
+  b.className='swatch'; b.dataset.k=t[0];
+  const i=document.createElement('i'); i.style.background=t[2];
+  b.appendChild(i); b.appendChild(document.createTextNode(t[1]));
+  b.addEventListener('click',()=>{ mode=t[0]; applyAll(true); });
+  swWrap.appendChild(b);
 });
-applyMode(mode);
+const dotWrap=$('accentDots');
+ACCENTS.forEach(a=>{
+  const b=document.createElement('button');
+  b.className='dotbtn'; b.dataset.k=a[0]; b.title=a[0];
+  b.style.background='linear-gradient(135deg,'+a[1][0]+','+a[1][1]+','+a[1][2]+')';
+  b.addEventListener('click',()=>{ accent=a[0]; applyAll(true); });
+  dotWrap.appendChild(b);
+});
+$('themeBtn').addEventListener('click',e=>{
+  e.stopPropagation();
+  $('menu').classList.toggle('open');
+});
+document.addEventListener('click',e=>{
+  const m=$('menu');
+  if(m.classList.contains('open') && !m.contains(e.target) && e.target.id!=='themeBtn')
+    m.classList.remove('open');
+});
+applyAll(false);
 
 /* ---- tabs ---- */
 const tabEls=document.querySelectorAll('.tab');
@@ -791,7 +890,7 @@ async function refresh(){
     set('cpu-sub','avg over '+cpu.cores+' logical cores');
     set('cpu-freq',cpu.freq_ghz.toFixed(2)+' GHz');
     set('cpu-cores',cpu.cores+' logical cores');
-    drawChart('cpu-chart',h.cpu,'#22d3ee','CPU',false);
+    drawChart('cpu-chart',h.cpu,ACC.c1,'CPU',false);
     drawCoresChart(cpu.per_core);
 
     const ram=d.snap.ram, swap=d.snap.swap;
@@ -799,7 +898,7 @@ async function refresh(){
     set('ram-sub',fmtB(ram.used)+' used of '+fmtB(ram.total));
     set('swap-val',swap.pct.toFixed(0)+'%');
     set('swap-sub',fmtB(swap.used)+' of '+fmtB(swap.total));
-    drawChart('ram-chart',h.ram,'#a78bfa','RAM',false);
+    drawChart('ram-chart',h.ram,ACC.c2,'RAM',false);
     set('ram-detail','Total:     '+fmtB(ram.total)+'\nIn use:    '+fmtB(ram.used)+
       '\nAvailable: '+fmtB(ram.avail)+'\nSwap used: '+fmtB(swap.used)+' / '+fmtB(swap.total));
 
@@ -814,8 +913,8 @@ async function refresh(){
       set('vram-sub',fmtB(g.vram_used_mb*1048576)+' of '+fmtB(g.vram_total_mb*1048576));
       set('gpu-temp',g.temp.toFixed(0)+' °C');
     }
-    drawChart('gpu-chart',h.gpu,'#f472b6','GPU',false);
-    drawChart('vram-chart',h.vram,'#a78bfa','VRAM',false);
+    drawChart('gpu-chart',h.gpu,ACC.c3,'GPU',false);
+    drawChart('vram-chart',h.vram,ACC.c2,'VRAM',false);
 
     // HOME gauges
     drawGauge('home-cpu-g',cpu.pct,colFor(cpu.pct));
