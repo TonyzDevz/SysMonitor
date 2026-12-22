@@ -1,7 +1,7 @@
 """
 System Monitor - Web version
 ===========================
-Formal product name : SysMonitor — Aurora Glass Edition
+Formal product name : SysMonitor
 Formal version      : 1.1  (PERMANENT — supersedes 2.209)
 Legacy line         : V2.209 is retired; preserved as the
                       "Basalt Abliterated" legacy lineage (SystemWeb_v2.py,
@@ -29,7 +29,7 @@ from PIL import Image
 PORT = 5072
 UPDATE_INTERVAL = 2.0
 HISTORY = 60
-PRODUCT_NAME = "SysMonitor — Aurora Glass Edition"
+PRODUCT_NAME = "SysMonitor"
 VERSION = "1.1"          # permanent formal version (supersedes 2.209)
 SUPERSEDES = "2.209 (archived as the 'Basalt Abliterated' legacy line)"
 
@@ -408,7 +408,7 @@ HTML = r"""<!DOCTYPE html>
 <link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik+Bubbles&display=swap" rel="stylesheet">
-<title>SysMonitor · Aurora Glass Edition</title>
+<title>SysMonitor</title>
 <style>
   :root{
     --bg:#07070d; --panel:rgba(255,255,255,.045); --line:rgba(255,255,255,.09);
@@ -688,7 +688,7 @@ HTML = r"""<!DOCTYPE html>
 <div class="shell">
   <header>
     <span class="brand">SYSMONITOR</span>
-    <span class="ver" title="Aurora Glass Edition 1.1 — permanent version, supersedes 2.209">V1.1</span>
+    <span class="ver" title="SysMonitor 1.1 — permanent version, supersedes 2.209">V1.1</span>
     <span class="spacer"></span>
     <button class="pill" id="themeBtn">🎨 Customize</button>
     <span class="pill"><span class="dot"></span><span id="clock">connecting…</span></span>
@@ -803,7 +803,7 @@ HTML = r"""<!DOCTYPE html>
   </div>
 
   <footer>
-    <span>SYSMONITOR · AURORA GLASS EDITION · V1.1</span>
+    <span>SYSMONITOR · V1.1</span>
     <span>psutil + nvidia-smi · 2s POLL · TAILNET READY</span>
   </footer>
 </div>

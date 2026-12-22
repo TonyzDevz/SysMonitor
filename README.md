@@ -89,7 +89,7 @@ folder.
 - **Windows XP desktop mode** — Bliss wallpaper, start menu, double-click
   desktop icons open draggable/minimizable windows for each monitor section,
   taskbar buttons, tray clock; scroll position survives live updates
-- **Themes** — Night (aurora glass), Day, Liquid Chrome (mirror-polished),
+- **Themes** — Night (aurora-glass style), Day, Liquid Chrome (mirror-polished),
   Basalt (volcanic obsidian), Windows XP — plus accent colour picker,
   all persisted per browser
 - Chart history (60 samples) persisted to `SystemWeb_history.json`
@@ -146,7 +146,7 @@ whichever file is in place). Full history is in git — `git log` /
 
 ## Version definition
 
-**Product name (formal, official):** *SysMonitor — Aurora Glass Edition*
+**Product name (formal, official):** *SysMonitor*
 **Version:** **1.1** — the permanent formal version of the product.
 **Supersedes:** V2.209, which is retired. 2.209 lives on only as the
 **"Basalt Abliterated" legacy line**: the archived lineage (the AI model
