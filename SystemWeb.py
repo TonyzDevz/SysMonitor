@@ -407,6 +407,17 @@ HTML = r"""<!DOCTYPE html>
   .screen-card img{width:100%;border-radius:12px;display:block;cursor:zoom-in}
   footer{margin-top:26px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;
     font-size:.66rem;letter-spacing:.14em;color:var(--muted)}
+  /* ---- day theme (night is the default palette above) ---- */
+  html[data-theme="day"]{
+    --bg:#e8eef7; --panel:rgba(255,255,255,.62); --line:rgba(23,32,58,.14);
+    --fg:#161d2e; --muted:#5a6478;
+  }
+  html[data-theme="day"] .aurora i{mix-blend-mode:multiply;opacity:.22}
+  html[data-theme="day"] nav{background:rgba(255,255,255,.65)}
+  html[data-theme="day"] nav button{color:#5a6478}
+  html[data-theme="day"] nav button:hover{color:#161d2e;background:rgba(20,30,60,.06)}
+  #themeBtn{cursor:pointer;font-weight:700;color:var(--fg)}
+  #themeBtn:hover{border-color:rgba(34,211,238,.5)}
 </style>
 </head>
 <body>
@@ -416,6 +427,7 @@ HTML = r"""<!DOCTYPE html>
     <span class="brand">SYSMONITOR</span>
     <span class="ver">V3.000</span>
     <span class="spacer"></span>
+    <button class="pill" id="themeBtn">☀️ Day</button>
     <span class="pill"><span class="dot"></span><span id="clock">connecting…</span></span>
   </header>
 
@@ -575,7 +587,7 @@ function drawGauge(id,pct,color){
   ctx.clearRect(0,0,s,s);
   const cx=s/2, cy=s/2, r=45, a0=Math.PI*0.75, a1=Math.PI*2.25;
   ctx.lineCap='round'; ctx.lineWidth=9;
-  ctx.strokeStyle='rgba(255,255,255,.08)';
+  ctx.strokeStyle=C.track;
   ctx.beginPath(); ctx.arc(cx,cy,r,a0,a1); ctx.stroke();
   const grad=ctx.createLinearGradient(0,0,s,s);
   grad.addColorStop(0,'#22d3ee'); grad.addColorStop(1,color);
@@ -583,7 +595,7 @@ function drawGauge(id,pct,color){
   ctx.beginPath();
   ctx.arc(cx,cy,r,a0,a0+(a1-a0)*Math.min(Math.max(pct,0),100)/100);
   ctx.stroke(); ctx.shadowBlur=0;
-  ctx.fillStyle='#eef0f8'; ctx.font='900 22px sans-serif';
+  ctx.fillStyle=C.fg; ctx.font='900 22px sans-serif';
   ctx.textAlign='center'; ctx.textBaseline='middle';
   ctx.fillText(Math.round(pct)+'%',cx,cy);
 }
@@ -600,8 +612,8 @@ function chartBase(cv){
   return {ctx,w,h,dpr};
 }
 function gridAndFade(ctx,w,h,pad,padR,top,ch,fmtTick,ymax){
-  ctx.strokeStyle='rgba(255,255,255,.06)'; ctx.lineWidth=1;
-  ctx.fillStyle='#8b90a8'; ctx.font='10px sans-serif'; ctx.textAlign='left';
+  ctx.strokeStyle=C.grid; ctx.lineWidth=1;
+  ctx.fillStyle=C.muted; ctx.font='10px sans-serif'; ctx.textAlign='left';
   [0,.25,.5,.75,1].forEach(f=>{
     const y=top+ch*(1-f);
     ctx.beginPath(); ctx.moveTo(pad,y); ctx.lineTo(pad+w-pad-padR,y); ctx.stroke();
@@ -633,7 +645,7 @@ function drawChart(id,data,color,label,auto){
   const ymax=auto?Math.max(niceCeil(Math.max(...data,0.0001)*1.1),1):100;
   const fmt=v=>auto?(v>=10?Math.round(v):v>=1?v.toFixed(1):v.toFixed(2)):v+'%';
   gridAndFade(ctx,w,h,pad,padR,top,ch,fmt,ymax);
-  if(data.length<2){ ctx.fillStyle='#8b90a8'; ctx.font='12px sans-serif';
+  if(data.length<2){ ctx.fillStyle=C.muted; ctx.font='12px sans-serif';
     ctx.fillText('gathering data…',pad+8,top+ch/2); return; }
   const pts=data.map((v,i)=>[pad+cw*i/(data.length-1),
     top+ch*(1-Math.min(Math.max(v,0),ymax)/ymax)]);
@@ -652,12 +664,12 @@ function drawChart(id,data,color,label,auto){
   oc.beginPath(); oc.arc(last[0],last[1],9,0,Math.PI*2); oc.fillStyle=color+'33'; oc.fill();
   fadeMask(oc,w,h,pad,pad+cw);
   ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.drawImage(off,0,0); ctx.restore();
-  ctx.fillStyle='#eef0f8'; ctx.font='bold 12px sans-serif'; ctx.textAlign='left';
+  ctx.fillStyle=C.fg; ctx.font='bold 12px sans-serif'; ctx.textAlign='left';
   ctx.fillText(label,pad+4,14);
   const txt=data[data.length-1].toFixed(auto?1:0)+(auto?'':'%');
   ctx.font='bold 12px sans-serif';
   const tw=ctx.measureText(txt).width;
-  ctx.fillStyle='rgba(10,10,18,.85)';
+  ctx.fillStyle=C.badge;
   if(ctx.roundRect){ ctx.beginPath(); ctx.roundRect(pad+cw-tw-14,4,tw+14,20,10); ctx.fill(); }
   else ctx.fillRect(pad+cw-tw-14,4,tw+14,20);
   ctx.fillStyle=color; ctx.fillText(txt,pad+cw-tw-7,18);
@@ -671,7 +683,7 @@ function drawDualChart(id,rd,wr,label){
   const ymax=Math.max(niceCeil(peak*1.1),0.01);
   const fmt=v=>v>=10?Math.round(v):v>=1?v.toFixed(1):v.toFixed(2);
   gridAndFade(ctx,w,h,pad,padR,top,ch,fmt,ymax);
-  if(rd.length<2&&wr.length<2){ ctx.fillStyle='#8b90a8'; ctx.font='12px sans-serif';
+  if(rd.length<2&&wr.length<2){ ctx.fillStyle=C.muted; ctx.font='12px sans-serif';
     ctx.fillText('gathering data…',pad+8,top+ch/2); return; }
   function trace(data,color){
     if(data.length<2) return;
@@ -691,7 +703,7 @@ function drawDualChart(id,rd,wr,label){
     ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.drawImage(off,0,0); ctx.restore();
   }
   trace(rd,'#34d399'); trace(wr,'#a78bfa');
-  ctx.fillStyle='#eef0f8'; ctx.font='bold 12px sans-serif'; ctx.textAlign='left';
+  ctx.fillStyle=C.fg; ctx.font='bold 12px sans-serif'; ctx.textAlign='left';
   ctx.fillText(label,pad+4,14);
   ctx.fillStyle='#34d399'; ctx.fillText('↓'+(rd[rd.length-1]||0).toFixed(1),pad+cw-92,17);
   ctx.fillStyle='#a78bfa'; ctx.fillText('↑'+(wr[wr.length-1]||0).toFixed(1),pad+cw-44,17);
@@ -701,14 +713,14 @@ function drawCoresChart(vals){
   const B=chartBase(cv); if(!B) return;
   const {ctx,w,h,dpr}=B;
   const padL=34,padR=8,top=24,bot=16,ch=h-top-bot,cw=w-padL-padR;
-  ctx.fillStyle='#8b90a8'; ctx.font='bold 10px sans-serif'; ctx.textAlign='left';
+  ctx.fillStyle=C.muted; ctx.font='bold 10px sans-serif'; ctx.textAlign='left';
   ctx.fillText('PER-CORE LOAD %',padL,14);
   ctx.font='10px sans-serif'; ctx.textAlign='right';
   [100,75,50,25,0].forEach(v=>{
     const y=top+ch*(1-v/100);
-    ctx.strokeStyle='rgba(255,255,255,.06)';
+    ctx.strokeStyle=C.grid;
     ctx.beginPath(); ctx.moveTo(padL,y); ctx.lineTo(padL+cw,y); ctx.stroke();
-    ctx.fillStyle='#8b90a8'; ctx.fillText(String(v),padL-6,y+3);
+    ctx.fillStyle=C.muted; ctx.fillText(String(v),padL-6,y+3);
   });
   const n=vals.length||1, bw=cw/n;
   const off=document.createElement('canvas'); off.width=w*dpr; off.height=h*dpr;
@@ -719,12 +731,35 @@ function drawCoresChart(vals){
     const grad=oc.createLinearGradient(0,y,0,top+ch);
     grad.addColorStop(0,colFor(v)); grad.addColorStop(1,colFor(v)+'22');
     oc.fillStyle=grad; oc.fillRect(x,y,bwid,Math.max(bh,1));
-    oc.fillStyle='#8b90a8'; oc.font='9px sans-serif';
+    oc.fillStyle=C.muted; oc.font='9px sans-serif';
     oc.fillText(String(i),x+bwid/2,top+ch+11);
   });
   fadeMask(oc,w,h,padL,padL+cw);
   ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.drawImage(off,0,0); ctx.restore();
 }
+
+/* ---- day / night theme ---- */
+const C={grid:'rgba(255,255,255,.06)',muted:'#8b90a8',fg:'#eef0f8',
+         badge:'rgba(10,10,18,.85)',track:'rgba(255,255,255,.08)'};
+let mode='night';
+try{ mode = localStorage.getItem('sysmon-theme') || 'night'; }catch(e){}
+function applyMode(m){
+  mode=m;
+  document.documentElement.dataset.theme=m;
+  const day=m==='day';
+  C.grid = day?'rgba(20,30,60,.10)':'rgba(255,255,255,.06)';
+  C.muted= day?'#5a6478':'#8b90a8';
+  C.fg   = day?'#161d2e':'#eef0f8';
+  C.badge= day?'rgba(255,255,255,.9)':'rgba(10,10,18,.85)';
+  C.track= day?'rgba(20,30,60,.10)':'rgba(255,255,255,.08)';
+  $('themeBtn').textContent = day ? '🌙 Night' : '☀️ Day';
+  try{ localStorage.setItem('sysmon-theme',m); }catch(e){}
+}
+$('themeBtn').addEventListener('click',()=>{
+  applyMode(mode==='day'?'night':'day');
+  refresh();                       // redraw every chart with the new palette
+});
+applyMode(mode);
 
 /* ---- tabs ---- */
 const tabEls=document.querySelectorAll('.tab');
