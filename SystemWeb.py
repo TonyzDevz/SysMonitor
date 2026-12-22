@@ -315,6 +315,8 @@ HTML = r"""<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik+Bubbles&display=swap" rel="stylesheet">
 <title>SysMonitor V3</title>
 <style>
   :root{
@@ -461,15 +463,22 @@ HTML = r"""<!DOCTYPE html>
       rgba(196,181,253,.35) 50%,rgba(255,255,255,.65) 54%,transparent 62%);
     background-size:300% 100%;animation:sheen 6.5s linear infinite}
   @keyframes sheen{from{background-position:150% 0}to{background-position:-150% 0}}
+  html[data-theme="chrome"] .brand,html[data-theme="chrome"] .card .val,
+  html[data-theme="chrome"] .gauge-card .gname{
+    font-family:"Rubik Bubbles","Arial Rounded MT Bold",ui-rounded,sans-serif;
+    letter-spacing:.03em}
   html[data-theme="chrome"] .brand{
-    background:linear-gradient(180deg,#ffffff 0%,#c4b5fd 22%,#4c1d95 46%,#e9e4f7 60%,
-      #8b7bd8 78%,#f5f3ff 100%);
+    background:linear-gradient(180deg,#ffffff 0%,#eef2f6 16%,#98a2ad 32%,#20262f 46%,
+      #b6c0ca 55%,#eef2f6 66%,#d08c4e 84%,#8a5a30 100%);
     -webkit-background-clip:text;background-clip:text;
-    filter:drop-shadow(0 2px 8px rgba(124,58,237,.6))}
+    filter:drop-shadow(0 3px 10px rgba(0,0,0,.8)) drop-shadow(0 0 14px rgba(196,181,253,.35))}
   html[data-theme="chrome"] .card .val{
-    background:linear-gradient(180deg,#ffffff 0%,#c4b5fd 40%,#6d28d9 60%,#ede9fe 84%);
+    background:linear-gradient(180deg,#ffffff 0%,#e8edf2 22%,#8d97a3 40%,#242a35 52%,
+      #b6c0ca 60%,#eef2f6 70%,#c98d5a 88%);
     -webkit-background-clip:text;background-clip:text;color:transparent;
-    filter:drop-shadow(0 1px 5px rgba(124,58,237,.55))}
+    filter:drop-shadow(0 2px 6px rgba(0,0,0,.75))}
+  html[data-theme="chrome"] .gauge-card .gname{color:#f2ede4;
+    text-shadow:0 2px 8px rgba(0,0,0,.8)}
   html[data-theme="chrome"] nav{background:linear-gradient(180deg,rgba(32,22,52,.88),rgba(12,8,20,.92));
     border-color:rgba(196,181,253,.35)}
   html[data-theme="chrome"] nav button{color:#bfb3dd}
@@ -663,7 +672,7 @@ function drawGauge(id,pct,color){
   ctx.beginPath();
   ctx.arc(cx,cy,r,a0,a0+(a1-a0)*Math.min(Math.max(pct,0),100)/100);
   ctx.stroke(); ctx.shadowBlur=0;
-  ctx.fillStyle=C.fg; ctx.font='900 22px sans-serif';
+  ctx.fillStyle=C.fg; ctx.font='900 22px '+C.font;
   ctx.textAlign='center'; ctx.textBaseline='middle';
   ctx.fillText(Math.round(pct)+'%',cx,cy);
 }
@@ -808,7 +817,7 @@ function drawCoresChart(vals){
 
 /* ---- customization menu: themes + accents ---- */
 const C={grid:'rgba(255,255,255,.06)',muted:'#8b90a8',fg:'#eef0f8',
-         badge:'rgba(10,10,18,.85)',track:'rgba(255,255,255,.08)'};
+         badge:'rgba(10,10,18,.85)',track:'rgba(255,255,255,.08)',font:'sans-serif'};
 const THEMES=[
   ['night','Night','linear-gradient(135deg,#07070d,#22d3ee)'],
   ['day','Day','linear-gradient(135deg,#e8eef7,#a5b4fc)'],
@@ -834,6 +843,7 @@ function themePalette(m){
   C.fg   = chrome?'#f2eefc': day?'#161d2e':'#eef0f8';
   C.badge= chrome?'rgba(12,8,20,.88)': day?'rgba(255,255,255,.9)':'rgba(10,10,18,.85)';
   C.track= chrome?'rgba(196,181,253,.22)': day?'rgba(20,30,60,.10)':'rgba(255,255,255,.08)';
+  C.font = chrome?'"Rubik Bubbles",sans-serif':'sans-serif';
 }
 function applyAll(redraw){
   document.documentElement.dataset.theme=mode;
