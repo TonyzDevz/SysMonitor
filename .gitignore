@@ -4,4 +4,8 @@ monitor_debug.log
 
 # python
 __pycache__/
-*.pyc.git_sha1_old/
+*.pyc
+
+# sha1 backup of the original .git
+.git_sha1_old/
+
