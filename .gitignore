@@ -4,4 +4,4 @@ monitor_debug.log
 
 # python
 __pycache__/
-*.pyc
+*.pyc.git_sha1_old/
