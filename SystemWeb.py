@@ -250,11 +250,45 @@ SCREEN_INTERVAL = 4.0     # seconds between screen grabs
 SCREEN_MAX_WIDTH = 1280   # downscale so it looks good on a phone
 
 
+_screen_err_last = {}  # monitor idx -> last error-log timestamp
+
+
+def _screen_err(idx, exc):
+    """Log a screen-capture failure, throttled to once a minute per monitor."""
+    now = time.time()
+    if now - _screen_err_last.get(idx, 0) < 60:
+        return
+    _screen_err_last[idx] = now
+    try:
+        log = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "screen_errors.log")
+        with open(log, "a", encoding="utf-8") as f:
+            f.write("%s monitor %s: %s: %s\n"
+                    % (time.strftime("%Y-%m-%d %H:%M:%S"), idx,
+                       type(exc).__name__, exc))
+    except Exception:
+        pass
+
+
 def screen_loop():
     """Capture every monitor periodically and cache a JPEG each."""
     time.sleep(4)  # let the desktop settle after login
-    sct = mss.mss()
+    sct = mss.MSS()
     while True:
+        # mss caches the monitor list on first access, so a monitor that
+        # appears late after boot (slow display init) would never be seen.
+        # Recreate the instance each pass to re-enumerate; close() first so
+        # the desktop DC / DIB are released (no handle leak).
+        try:
+            sct.close()
+        except Exception:
+            pass
+        try:
+            sct = mss.MSS()
+        except Exception as exc:
+            _screen_err(0, exc)
+            time.sleep(SCREEN_INTERVAL)
+            continue
         for idx, mon in enumerate(sct.monitors[1:], start=1):
             try:
                 shot = sct.grab(mon)
@@ -270,465 +304,567 @@ def screen_loop():
                         "jpeg": buf.getvalue(),
                         "time": time.time(),
                         "w": img.width, "h": img.height}
-            except Exception:
-                pass
+            except Exception as exc:
+                _screen_err(idx, exc)
         time.sleep(SCREEN_INTERVAL)
 
 
 HTML = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>System Monitor</title>
+<link rel="icon" href="data:,">
+<title>SysMonitor V3</title>
 <style>
-  :root { --bg:#161624; --card:#22223a; --fg:#e8e8f0; --accent:#7c9eff;
-          --accent2:#b06cff; --good:#3ddc84; --warn:#ffb74d; --crit:#ff5252;
-          --muted:#8b8ba3; --line:#33334d; }
-  * { box-sizing:border-box; margin:0; padding:0; }
-  body { background:var(--bg); color:var(--fg); font-family:-apple-system,
-         "Segoe UI", Roboto, sans-serif; padding-bottom:24px; }
-  header { padding:16px 16px 10px; display:flex; align-items:baseline; gap:10px; }
-  h1 { font-size:1.25rem; background:linear-gradient(90deg,var(--accent),var(--accent2));
-       -webkit-background-clip:text; background-clip:text; color:transparent;
-       font-weight:800; letter-spacing:.01em; }
-  #clock { color:var(--muted); font-size:.8rem; margin-left:auto;
-       background:var(--card); border-radius:999px; padding:4px 10px; }
-  nav { display:flex; gap:6px; padding:10px 12px; position:sticky; top:0;
-        background:var(--bg); z-index:5; }
-  nav button { flex:1; padding:11px 4px; border:1px solid var(--line); border-radius:12px;
-        background:var(--card); color:var(--muted); font-size:.92rem; font-weight:600;
-        transition:all .25s; }
-  nav button.active { background:linear-gradient(135deg,var(--accent),var(--accent2));
-        color:#fff; border-color:transparent; box-shadow:0 4px 14px rgba(124,158,255,.35); }
-  .tab { display:none; padding:8px 12px; }
-  .tab.active { display:block; }
-  .cards { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
-  .card { flex:1; min-width:140px; background:var(--card); border:1px solid var(--line);
-        border-radius:14px; padding:12px 14px; box-shadow:0 4px 12px rgba(0,0,0,.25); }
-  .card h3 { font-size:.7rem; color:var(--accent); letter-spacing:.1em;
-        text-transform:uppercase; margin-bottom:6px; font-weight:700; }
-  .card .val { font-size:2rem; font-weight:800; letter-spacing:-.02em;
-        font-variant-numeric:tabular-nums; }
-  .card .sub { font-size:.78rem; color:var(--muted); margin-top:4px;
-        white-space:pre-line; line-height:1.5; }
-  canvas { width:100%; height:150px; background:var(--card); border:1px solid var(--line);
-        border-radius:14px; margin-bottom:10px; display:block;
-        box-shadow:0 4px 12px rgba(0,0,0,.25); }
-  .row { display:flex; align-items:center; gap:10px; background:var(--card);
-        border:1px solid var(--line); border-radius:10px; padding:9px 12px; margin-bottom:6px;
-        font-size:.85rem; box-shadow:0 2px 8px rgba(0,0,0,.2); }
-  .row .name { width:70px; color:var(--muted); font-weight:600; }
-  .row .track { flex:1; height:10px; background:var(--line); border-radius:5px; overflow:hidden; }
-  .row .fill { height:100%; border-radius:5px; transition:width .5s ease; }
-  .row .pct { width:44px; text-align:right; font-weight:700; font-variant-numeric:tabular-nums; }
-  h2.section { font-size:.7rem; color:var(--muted); letter-spacing:.12em;
-        text-transform:uppercase; margin:10px 4px 8px; font-weight:700; }
+  :root{
+    --bg:#07070d; --panel:rgba(255,255,255,.045); --line:rgba(255,255,255,.09);
+    --fg:#eef0f8; --muted:#8b90a8; --c1:#22d3ee; --c2:#a78bfa; --c3:#f472b6;
+    --good:#34d399; --warn:#fbbf24; --crit:#fb7185;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{background:var(--bg);color:var(--fg);min-height:100vh;overflow-x:hidden;
+    font-family:-apple-system,"Segoe UI",Roboto,sans-serif;}
+  /* ---- aurora backdrop ---- */
+  .aurora{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+  .aurora i{position:absolute;border-radius:50%;filter:blur(90px);opacity:.5;mix-blend-mode:screen}
+  .aurora i:nth-child(1){width:52vw;height:52vw;left:-12vw;top:-18vw;
+    background:radial-gradient(circle,#0e7490,transparent 65%);animation:drift1 26s ease-in-out infinite alternate}
+  .aurora i:nth-child(2){width:46vw;height:46vw;right:-14vw;top:6vw;
+    background:radial-gradient(circle,#6d28d9,transparent 65%);animation:drift2 32s ease-in-out infinite alternate}
+  .aurora i:nth-child(3){width:44vw;height:44vw;left:24vw;bottom:-22vw;
+    background:radial-gradient(circle,#9d174d,transparent 65%);animation:drift3 38s ease-in-out infinite alternate}
+  @keyframes drift1{to{transform:translate(9vw,7vw) scale(1.15)}}
+  @keyframes drift2{to{transform:translate(-8vw,10vw) scale(.9)}}
+  @keyframes drift3{to{transform:translate(6vw,-9vw) scale(1.1)}}
+
+  .shell{max-width:1180px;margin:0 auto;padding:20px 18px 40px}
+  header{display:flex;align-items:center;gap:12px;padding:6px 2px 14px}
+  .brand{font-size:1.35rem;font-weight:900;letter-spacing:.06em;
+    background:linear-gradient(90deg,var(--c1),var(--c2),var(--c3));
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  .ver{font-size:.62rem;font-weight:800;letter-spacing:.18em;color:#0b0b12;
+    background:linear-gradient(90deg,var(--c1),var(--c2));border-radius:999px;padding:4px 10px}
+  header .spacer{margin-left:auto}
+  .pill{display:flex;align-items:center;gap:7px;font-size:.74rem;color:var(--muted);
+    background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 12px;
+    backdrop-filter:blur(10px)}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--good);
+    box-shadow:0 0 8px var(--good);animation:pulse 2s infinite}
+  @keyframes pulse{50%{opacity:.45}}
+
+  nav{position:sticky;top:10px;z-index:9;display:flex;gap:6px;flex-wrap:wrap;
+    background:rgba(10,10,18,.55);border:1px solid var(--line);border-radius:16px;
+    padding:7px;backdrop-filter:blur(14px);box-shadow:0 10px 30px rgba(0,0,0,.45)}
+  nav button{flex:1;min-width:86px;padding:10px 6px;border:1px solid transparent;border-radius:11px;
+    background:transparent;color:var(--muted);font-size:.86rem;font-weight:700;cursor:pointer;
+    transition:all .25s}
+  nav button:hover{color:var(--fg);background:rgba(255,255,255,.05)}
+  nav button.active{color:#0b0b12;background:linear-gradient(120deg,var(--c1),var(--c2));
+    box-shadow:0 6px 18px rgba(34,211,238,.35)}
+
+  .tab{display:none;padding:18px 2px}
+  .tab.active{display:block;animation:rise .45s cubic-bezier(.2,.7,.2,1) both}
+  @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  .tab.active > *{animation:rise .5s cubic-bezier(.2,.7,.2,1) both}
+  .tab.active > *:nth-child(2){animation-delay:.06s}
+  .tab.active > *:nth-child(3){animation-delay:.12s}
+  .tab.active > *:nth-child(4){animation-delay:.18s}
+
+  .cards{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+  .card{flex:1;min-width:170px;position:relative;background:var(--panel);border:1px solid var(--line);
+    border-radius:16px;padding:15px 17px;backdrop-filter:blur(12px);
+    box-shadow:0 8px 24px rgba(0,0,0,.35);transition:transform .25s,box-shadow .25s,border-color .25s}
+  .card:hover{transform:translateY(-3px);border-color:rgba(34,211,238,.45);
+    box-shadow:0 14px 34px rgba(0,0,0,.5),0 0 0 1px rgba(34,211,238,.2)}
+  .card h3{font-size:.64rem;font-weight:800;letter-spacing:.2em;color:var(--c1);
+    text-transform:uppercase;margin-bottom:8px}
+  .card .val{font-size:2.1rem;font-weight:900;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+  .card .sub{font-size:.76rem;color:var(--muted);margin-top:5px;white-space:pre-line;line-height:1.55}
+  .bar{height:7px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:10px}
+  .bar i{display:block;height:100%;width:0;border-radius:4px;
+    background:linear-gradient(90deg,var(--c1),var(--c2),var(--c3));transition:width .6s cubic-bezier(.2,.7,.2,1)}
+  canvas.chart{width:100%;height:160px;display:block;margin-bottom:14px;border-radius:16px;
+    background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(12px);
+    box-shadow:0 8px 24px rgba(0,0,0,.35)}
+  h2.section{font-size:.66rem;font-weight:800;letter-spacing:.22em;color:var(--muted);
+    text-transform:uppercase;margin:14px 4px 10px}
+
+  /* ---- home gauges ---- */
+  .stage{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .gauge-card{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;
+    background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px 14px;
+    backdrop-filter:blur(12px);box-shadow:0 10px 30px rgba(0,0,0,.4);
+    transition:transform .25s,border-color .25s}
+  .gauge-card:hover{transform:translateY(-3px);border-color:rgba(167,139,250,.5)}
+  .gauge-card canvas{width:112px;height:112px}
+  .gauge-card .gname{font-size:.95rem;font-weight:800;margin-top:6px}
+  .gauge-card .gsub{font-size:.72rem;color:var(--muted);line-height:1.5;white-space:pre-line}
+  .wide{grid-column:1 / -1}
+  @media (max-width:820px){.stage{grid-template-columns:1fr}}
+
+  .screen-card img{width:100%;border-radius:12px;display:block;cursor:zoom-in}
+  footer{margin-top:26px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;
+    font-size:.66rem;letter-spacing:.14em;color:var(--muted)}
 </style>
 </head>
 <body>
-<header><h1>System Monitor <small style="color:var(--muted);-webkit-text-fill-color:var(--muted)">V2.209</small></h1><span id="clock"></span></header>
-<nav>
-  <button class="active" data-tab="cpu">💻 CPU</button>
-  <button data-tab="ram">🧠 RAM</button>
-  <button data-tab="gpu">🎮 GPU</button>
-  <button data-tab="disk">💾 Storage</button>
-  <button data-tab="wifi">📶 WiFi</button>
-  <button data-tab="screen">🖥 Screen</button>
-</nav>
+<div class="aurora"><i></i><i></i><i></i></div>
+<div class="shell">
+  <header>
+    <span class="brand">SYSMONITOR</span>
+    <span class="ver">V3.000</span>
+    <span class="spacer"></span>
+    <span class="pill"><span class="dot"></span><span id="clock">connecting…</span></span>
+  </header>
 
-<div class="tab active" id="tab-cpu">
-  <div class="cards">
-    <div class="card"><h3>CPU Usage</h3><div class="val" id="cpu-val">--</div>
-      <div class="sub" id="cpu-sub"></div></div>
-    <div class="card"><h3>Speed</h3><div class="val" id="cpu-freq">--</div>
-      <div class="sub" id="cpu-cores"></div></div>
-  </div>
-  <canvas id="cpu-chart"></canvas>
-  <h2 class="section">Per core</h2>
-  <div id="cpu-cores-list"></div>
-</div>
+  <nav>
+    <button class="active" data-tab="home">🏠 Home</button>
+    <button data-tab="cpu">💻 CPU</button>
+    <button data-tab="ram">🧠 RAM</button>
+    <button data-tab="gpu">🎮 GPU</button>
+    <button data-tab="disk">💾 Storage</button>
+    <button data-tab="wifi">📶 WiFi</button>
+    <button data-tab="screen">🖥 Screen</button>
+  </nav>
 
-<div class="tab" id="tab-ram">
-  <div class="cards">
-    <div class="card"><h3>Memory Used</h3><div class="val" id="ram-val">--</div>
-      <div class="sub" id="ram-sub"></div></div>
-    <div class="card"><h3>Swap / Pagefile</h3><div class="val" id="swap-val">--</div>
-      <div class="sub" id="swap-sub"></div></div>
+  <div class="tab active" id="tab-home">
+    <div class="stage">
+      <div class="gauge-card">
+        <canvas id="home-cpu-g"></canvas>
+        <div class="gname">AMD Ryzen 9800 X3D</div>
+        <div class="gsub" id="home-cpu-sub">sampling…</div>
+      </div>
+      <div class="gauge-card">
+        <canvas id="home-ram-g"></canvas>
+        <div class="gname">2 × 32 GB DDR5</div>
+        <div class="gsub" id="home-ram-sub">sampling…</div>
+      </div>
+      <div class="gauge-card">
+        <canvas id="home-gpu-g"></canvas>
+        <div class="gname">G-Force RTX 5070 TI</div>
+        <div class="gsub" id="home-gpu-sub">sampling…</div>
+      </div>
+      <div class="gauge-card wide">
+        <div class="gname" style="color:var(--c1);letter-spacing:.2em;font-size:.66rem">AUTO-DETECTED</div>
+        <div class="gsub" id="home-detect" style="text-align:left;width:100%">scanning hardware…</div>
+      </div>
+    </div>
   </div>
-  <canvas id="ram-chart"></canvas>
-  <div class="cards"><div class="card" style="flex:2">
-    <h3>Details</h3><div class="sub" id="ram-detail"></div></div></div>
-</div>
 
-<div class="tab" id="tab-gpu">
-  <div class="cards">
-    <div class="card"><h3>GPU Utilization</h3><div class="val" id="gpu-val">--</div>
-      <div class="sub">NVIDIA RTX 5070 Ti</div></div>
-    <div class="card"><h3>VRAM</h3><div class="val" id="vram-val">--</div>
-      <div class="sub" id="vram-sub"></div></div>
-    <div class="card"><h3>Temp</h3><div class="val" id="gpu-temp">--</div>
-      <div class="sub">critical at 100 °C</div></div>
+  <div class="tab" id="tab-cpu">
+    <div class="cards">
+      <div class="card"><h3>CPU Usage</h3><div class="val" id="cpu-val">--</div>
+        <div class="sub" id="cpu-sub"></div><div class="bar"><i id="cpu-bar"></i></div></div>
+      <div class="card"><h3>Speed</h3><div class="val" id="cpu-freq">--</div>
+        <div class="sub" id="cpu-cores"></div></div>
+    </div>
+    <canvas class="chart" id="cpu-chart"></canvas>
+    <h2 class="section">Per-core load</h2>
+    <canvas class="chart" id="cores-chart" style="height:180px"></canvas>
   </div>
-  <canvas id="gpu-chart"></canvas>
-  <canvas id="vram-chart"></canvas>
-</div>
 
-<div class="tab" id="tab-disk">
-  <div class="row" id="disk-summary" style="font-size:.95rem">
-    <span class="name" style="width:auto">All drives:</span>
-    <span id="disk-summary-text" style="font-weight:600">-- · -- · --</span>
+  <div class="tab" id="tab-ram">
+    <div class="cards">
+      <div class="card"><h3>Memory Used</h3><div class="val" id="ram-val">--</div>
+        <div class="sub" id="ram-sub"></div><div class="bar"><i id="ram-bar"></i></div></div>
+      <div class="card"><h3>Swap / Pagefile</h3><div class="val" id="swap-val">--</div>
+        <div class="sub" id="swap-sub"></div></div>
+    </div>
+    <canvas class="chart" id="ram-chart"></canvas>
+    <div class="cards"><div class="card" style="flex:2">
+      <h3>Details</h3><div class="sub" id="ram-detail"></div></div></div>
   </div>
-  <div class="cards">
-    <div class="card"><h3>Drive C:</h3><div class="val" id="c-val">--</div>
-      <div class="sub" id="c-sub"></div></div>
-  </div>
-  <canvas id="c-chart"></canvas>
-  <div class="cards">
-    <div class="card"><h3>Drive E:</h3><div class="val" id="e-val">--</div>
-      <div class="sub" id="e-sub"></div></div>
-  </div>
-  <canvas id="e-chart"></canvas>
-  <div class="cards">
-    <div class="card"><h3>Drive F:</h3><div class="val" id="f-val">--</div>
-      <div class="sub" id="f-sub"></div></div>
-  </div>
-  <canvas id="f-chart"></canvas>
-</div>
 
-<div class="tab" id="tab-wifi">
-  <div class="cards">
-    <div class="card"><h3>Network</h3><div class="val" id="wifi-ssid">--</div>
-      <div class="sub" id="wifi-net-sub"></div></div>
-    <div class="card"><h3>Signal</h3><div class="val" id="wifi-signal">--</div>
-      <div class="sub" id="wifi-signal-sub"></div></div>
+  <div class="tab" id="tab-gpu">
+    <div class="cards">
+      <div class="card"><h3>GPU Utilization</h3><div class="val" id="gpu-val">--</div>
+        <div class="sub">G-Force RTX 5070 TI</div><div class="bar"><i id="gpu-bar"></i></div></div>
+      <div class="card"><h3>VRAM</h3><div class="val" id="vram-val">--</div>
+        <div class="sub" id="vram-sub"></div><div class="bar"><i id="vram-bar"></i></div></div>
+      <div class="card"><h3>Temp</h3><div class="val" id="gpu-temp">--</div>
+        <div class="sub">critical at 100 °C</div></div>
+    </div>
+    <canvas class="chart" id="gpu-chart"></canvas>
+    <canvas class="chart" id="vram-chart"></canvas>
   </div>
-  <div class="cards">
-    <div class="card"><h3>⬇ Download</h3><div class="val" id="net-down">--</div>
-      <div class="sub">live throughput</div></div>
-    <div class="card"><h3>⬆ Upload</h3><div class="val" id="net-up">--</div>
-      <div class="sub">live throughput</div></div>
-  </div>
-  <canvas id="net-down-chart"></canvas>
-  <canvas id="net-up-chart"></canvas>
-  <div class="cards"><div class="card" style="flex:2">
-    <h3>Details</h3><div class="sub" id="wifi-detail"></div></div></div>
-</div>
 
-<div class="tab" id="tab-screen">
-  <div class="card" style="flex:1;padding:8px">
-    <h3>Screen 1 <span id="screen1-time" style="float:right;color:var(--muted);font-size:.75rem">--</span></h3>
-    <a href="/screen.jpg" target="_blank" rel="noopener">
-      <img id="screen1-img" alt="PC screen 1"
-        style="width:100%;border-radius:8px;display:block"
-        src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
-    </a>
-    <div class="sub" id="screen1-sub" style="margin-top:6px">Tap image for full size · refreshes every 4s</div>
+  <div class="tab" id="tab-disk">
+    <div class="cards"><div class="card" style="flex:2">
+      <h3>All drives</h3><div class="sub" id="disk-summary-text" style="font-size:.95rem;color:var(--fg)">—</div>
+    </div></div>
+    <div class="cards">
+      <div class="card"><h3>Drive C:</h3><div class="val" id="c-val">--</div>
+        <div class="sub" id="c-sub"></div><div class="bar"><i id="c-bar"></i></div></div>
+      <div class="card"><h3>Drive E:</h3><div class="val" id="e-val">--</div>
+        <div class="sub" id="e-sub"></div><div class="bar"><i id="e-bar"></i></div></div>
+      <div class="card"><h3>Drive F:</h3><div class="val" id="f-val">--</div>
+        <div class="sub" id="f-sub"></div><div class="bar"><i id="f-bar"></i></div></div>
+    </div>
+    <canvas class="chart" id="c-chart"></canvas>
+    <canvas class="chart" id="e-chart"></canvas>
+    <canvas class="chart" id="f-chart"></canvas>
   </div>
-  <div class="card" style="flex:1;padding:8px">
-    <h3>Screen 2 <span id="screen2-time" style="float:right;color:var(--muted);font-size:.75rem">--</span></h3>
-    <a href="/screen2.jpg" target="_blank" rel="noopener">
-      <img id="screen2-img" alt="PC screen 2"
-        style="width:100%;border-radius:8px;display:block"
-        src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
-    </a>
-    <div class="sub" id="screen2-sub" style="margin-top:6px">Tap image for full size · refreshes every 4s</div>
+
+  <div class="tab" id="tab-wifi">
+    <div class="cards">
+      <div class="card"><h3>Network</h3><div class="val" id="wifi-ssid" style="font-size:1.3rem">--</div>
+        <div class="sub" id="wifi-net-sub"></div></div>
+      <div class="card"><h3>Signal</h3><div class="val" id="wifi-signal">--</div>
+        <div class="sub" id="wifi-signal-sub"></div><div class="bar"><i id="wifi-bar"></i></div></div>
+    </div>
+    <div class="cards">
+      <div class="card"><h3>⬇ Download</h3><div class="val" id="net-down">--</div>
+        <div class="sub">live throughput</div></div>
+      <div class="card"><h3>⬆ Upload</h3><div class="val" id="net-up">--</div>
+        <div class="sub">live throughput</div></div>
+    </div>
+    <canvas class="chart" id="net-down-chart"></canvas>
+    <canvas class="chart" id="net-up-chart"></canvas>
+    <div class="cards"><div class="card" style="flex:2">
+      <h3>Details</h3><div class="sub" id="wifi-detail"></div></div></div>
   </div>
+
+  <div class="tab" id="tab-screen">
+    <div class="cards">
+      <div class="card screen-card" style="flex:1;padding:10px">
+        <h3>Monitor 1</h3>
+        <img id="screen1-img" alt="screen 1">
+        <div class="sub" id="screen1-sub" style="margin-top:8px">waiting for capture…</div>
+        <div class="sub" id="screen1-time"></div>
+      </div>
+      <div class="card screen-card" style="flex:1;padding:10px">
+        <h3>Monitor 2</h3>
+        <img id="screen2-img" alt="screen 2">
+        <div class="sub" id="screen2-sub" style="margin-top:8px">waiting for capture…</div>
+        <div class="sub" id="screen2-time"></div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <span>SYSMONITOR V3.000 · AURORA GLASS EDITION</span>
+    <span>psutil + nvidia-smi · 2s POLL · TAILNET READY</span>
+  </footer>
 </div>
 
 <script>
-const fmtB = n => {
-  const u=['B','KB','MB','GB','TB']; let i=0;
-  while(n>=1024&&i<u.length-1){n/=1024;i++}
-  return n.toFixed(n>=100?0:1)+' '+u[i];
-};
-const colFor = p => p>=90?'#ff5252':p>=70?'#ffb74d':'#3ddc84'; // hex — canvas can't use CSS vars
-
-// tab switching
-document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()=>{
-  document.querySelectorAll('nav button').forEach(x=>x.classList.remove('active'));
-  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
-  b.classList.add('active');
-  document.getElementById('tab-'+b.dataset.tab).classList.add('active');
-}));
-
+"use strict";
+const $=id=>document.getElementById(id);
+const colFor=p=>p>=90?'#fb7185':p>=70?'#fbbf24':'#34d399';
+function fmtB(b){
+  if(b>=1099511627776) return (b/1099511627776).toFixed(1)+' TB';
+  if(b>=1073741824) return (b/1073741824).toFixed(1)+' GB';
+  if(b>=1048576) return (b/1048576).toFixed(0)+' MB';
+  return (b/1024).toFixed(0)+' KB';
+}
 function niceCeil(x){
   const steps=[1,2,5,10,20,50,100,200,500,1000,2000,5000,10000];
   for(const s of steps){ if(x<=s) return s; }
   return Math.ceil(x/10000)*10000;
 }
-function drawChart(id, data, color, label, auto){
-  const cv=document.getElementById(id);
-  const dpr=window.devicePixelRatio||1;
-  const w=cv.clientWidth, h=cv.clientHeight;
-  if(w<20||h<20) return; // tab hidden — skip until visible
-  cv.width=w*dpr; cv.height=h*dpr;
+
+/* ---- gauge ring ---- */
+function drawGauge(id,pct,color){
+  const cv=$(id); if(!cv) return;
+  const dpr=window.devicePixelRatio||1, s=112;
+  if(cv.width!==s*dpr){ cv.width=s*dpr; cv.height=s*dpr; }
   const ctx=cv.getContext('2d');
   ctx.setTransform(dpr,0,0,dpr,0,0);
-  ctx.clearRect(0,0,w,h);
-  const pad=36, padR=14, top=28, cw=w-pad-padR, ch=h-top-14;
-  const ymax = auto ? Math.max(niceCeil(Math.max(...data,0.0001)*1.1), 1) : 100;
-  const fmtTick = v => auto ? (v>=10? Math.round(v) : v>=1? v.toFixed(1) : v.toFixed(2)) : v+'%';
-  // grid + axis labels
-  ctx.strokeStyle='#33334d'; ctx.lineWidth=1;
-  [0,.25,.5,.75,1].forEach(f=>{
-    const y=top+ch*(1-f);
-    ctx.beginPath(); ctx.moveTo(pad,y); ctx.lineTo(pad+cw,y); ctx.stroke();
-    ctx.fillStyle='#8b8ba3'; ctx.font='10px sans-serif';
-    ctx.fillText(fmtTick(ymax*f), 2, y+3);
-  });
-  if(data.length<2){ ctx.fillStyle='#8b8ba3'; ctx.font='12px sans-serif';
-    ctx.fillText('gathering data…', pad+8, top+ch/2); return; }
-  const pts=data.map((v,i)=>[pad+cw*i/(data.length-1), top+ch*(1-Math.min(Math.max(v,0),ymax)/ymax)]);
-  // smooth curve through midpoints
-  function tracePath(){
-    ctx.beginPath();
-    ctx.moveTo(pts[0][0],pts[0][1]);
-    for(let i=1;i<pts.length;i++){
-      const mx=(pts[i-1][0]+pts[i][0])/2, my=(pts[i-1][1]+pts[i][1])/2;
-      ctx.quadraticCurveTo(pts[i-1][0],pts[i-1][1],mx,my);
-    }
-    ctx.lineTo(pts[pts.length-1][0],pts[pts.length-1][1]);
-  }
-  // gradient fill under curve
-  const grad=ctx.createLinearGradient(0,top,0,top+ch+14);
-  grad.addColorStop(0,color+'44'); grad.addColorStop(1,color+'00');
-  tracePath();
-  ctx.lineTo(pts[pts.length-1][0],top+ch+14);
-  ctx.lineTo(pts[0][0],top+ch+14);
-  ctx.closePath();
-  ctx.fillStyle=grad; ctx.fill();
-  // the curve itself
-  tracePath();
-  ctx.strokeStyle=color; ctx.lineWidth=2.5; ctx.lineJoin='round'; ctx.stroke();
-  // glowing endpoint
-  const last=pts[pts.length-1];
-  ctx.beginPath(); ctx.arc(last[0],last[1],4,0,Math.PI*2);
-  ctx.fillStyle=color; ctx.fill();
-  ctx.beginPath(); ctx.arc(last[0],last[1],8,0,Math.PI*2);
-  ctx.fillStyle=color+'33'; ctx.fill();
-  // label + current value badge
-  ctx.fillStyle='#e8e8f0'; ctx.font='bold 12px sans-serif';
-  ctx.fillText(label, pad+4, 12);
-  const txt=data[data.length-1].toFixed(0)+'%';
-  ctx.font='bold 12px sans-serif';
-  const tw=ctx.measureText(txt).width;
-  ctx.fillStyle='#22223a';
-  if(ctx.roundRect){ ctx.beginPath(); ctx.roundRect(pad+cw-tw-12,4,tw+12,18,9); ctx.fill(); }
-  else { ctx.fillRect(pad+cw-tw-12,4,tw+12,18); }
-  ctx.fillStyle=color;
-  ctx.fillText(txt, pad+cw-tw-6, 17);
+  ctx.clearRect(0,0,s,s);
+  const cx=s/2, cy=s/2, r=45, a0=Math.PI*0.75, a1=Math.PI*2.25;
+  ctx.lineCap='round'; ctx.lineWidth=9;
+  ctx.strokeStyle='rgba(255,255,255,.08)';
+  ctx.beginPath(); ctx.arc(cx,cy,r,a0,a1); ctx.stroke();
+  const grad=ctx.createLinearGradient(0,0,s,s);
+  grad.addColorStop(0,'#22d3ee'); grad.addColorStop(1,color);
+  ctx.strokeStyle=grad; ctx.shadowColor=color; ctx.shadowBlur=12;
+  ctx.beginPath();
+  ctx.arc(cx,cy,r,a0,a0+(a1-a0)*Math.min(Math.max(pct,0),100)/100);
+  ctx.stroke(); ctx.shadowBlur=0;
+  ctx.fillStyle='#eef0f8'; ctx.font='900 22px sans-serif';
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText(Math.round(pct)+'%',cx,cy);
 }
 
-function drawDualChart(id, rd, wr, label){
-  // two auto-scaled curves: disk read (green) + write (purple), MB/s
-  const cv=document.getElementById(id);
+/* ---- line chart: glow stroke, gradient fill, faded ends ---- */
+function chartBase(cv){
   const dpr=window.devicePixelRatio||1;
   const w=cv.clientWidth, h=cv.clientHeight;
-  if(w<20||h<20) return;
+  if(w<20||h<20) return null;
   cv.width=w*dpr; cv.height=h*dpr;
   const ctx=cv.getContext('2d');
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.clearRect(0,0,w,h);
-  const pad=36, padR=14, top=28, cw=w-pad-padR, ch=h-top-14;
-  const peak=Math.max(Math.max(...rd,0),Math.max(...wr,0));
-  const ymax=Math.max(niceCeil(peak*1.1),0.01);
-  const fmtTick=v=> v>=10?Math.round(v):v>=1?v.toFixed(1):v.toFixed(2);
-  ctx.strokeStyle='#33334d'; ctx.lineWidth=1;
+  return {ctx,w,h,dpr};
+}
+function gridAndFade(ctx,w,h,pad,padR,top,ch,fmtTick,ymax){
+  ctx.strokeStyle='rgba(255,255,255,.06)'; ctx.lineWidth=1;
+  ctx.fillStyle='#8b90a8'; ctx.font='10px sans-serif'; ctx.textAlign='left';
   [0,.25,.5,.75,1].forEach(f=>{
     const y=top+ch*(1-f);
-    ctx.beginPath(); ctx.moveTo(pad,y); ctx.lineTo(pad+cw,y); ctx.stroke();
-    ctx.fillStyle='#8b8ba3'; ctx.font='10px sans-serif';
+    ctx.beginPath(); ctx.moveTo(pad,y); ctx.lineTo(pad+w-pad-padR,y); ctx.stroke();
     ctx.fillText(fmtTick(ymax*f),2,y+3);
   });
-  if(rd.length<2&&wr.length<2){
-    ctx.fillStyle='#8b8ba3'; ctx.font='12px sans-serif';
-    ctx.fillText('gathering data…',pad+8,top+ch/2); return;
+}
+function fadeMask(oc,w,h,x0,x1){
+  oc.globalCompositeOperation='destination-in';
+  const g=oc.createLinearGradient(x0,0,x1,0);
+  g.addColorStop(0,'rgba(0,0,0,0)');
+  g.addColorStop(0.07,'rgba(0,0,0,1)');
+  g.addColorStop(0.93,'rgba(0,0,0,1)');
+  g.addColorStop(1,'rgba(0,0,0,0)');
+  oc.fillStyle=g; oc.fillRect(0,0,w,h);
+}
+function smoothPath(c,pts){
+  c.beginPath(); c.moveTo(pts[0][0],pts[0][1]);
+  for(let i=1;i<pts.length;i++){
+    const mx=(pts[i-1][0]+pts[i][0])/2, my=(pts[i-1][1]+pts[i][1])/2;
+    c.quadraticCurveTo(pts[i-1][0],pts[i-1][1],mx,my);
   }
+  c.lineTo(pts[pts.length-1][0],pts[pts.length-1][1]);
+}
+function drawChart(id,data,color,label,auto){
+  const cv=$(id); if(!cv) return;
+  const B=chartBase(cv); if(!B) return;
+  const {ctx,w,h,dpr}=B;
+  const pad=36,padR=14,top=28,ch=h-top-14,cw=w-pad-padR;
+  const ymax=auto?Math.max(niceCeil(Math.max(...data,0.0001)*1.1),1):100;
+  const fmt=v=>auto?(v>=10?Math.round(v):v>=1?v.toFixed(1):v.toFixed(2)):v+'%';
+  gridAndFade(ctx,w,h,pad,padR,top,ch,fmt,ymax);
+  if(data.length<2){ ctx.fillStyle='#8b90a8'; ctx.font='12px sans-serif';
+    ctx.fillText('gathering data…',pad+8,top+ch/2); return; }
+  const pts=data.map((v,i)=>[pad+cw*i/(data.length-1),
+    top+ch*(1-Math.min(Math.max(v,0),ymax)/ymax)]);
+  const off=document.createElement('canvas'); off.width=w*dpr; off.height=h*dpr;
+  const oc=off.getContext('2d'); oc.setTransform(dpr,0,0,dpr,0,0);
+  const grad=oc.createLinearGradient(0,top,0,top+ch+14);
+  grad.addColorStop(0,color+'55'); grad.addColorStop(1,color+'00');
+  smoothPath(oc,pts);
+  oc.lineTo(pts[pts.length-1][0],top+ch+14); oc.lineTo(pts[0][0],top+ch+14);
+  oc.closePath(); oc.fillStyle=grad; oc.fill();
+  smoothPath(oc,pts);
+  oc.strokeStyle=color; oc.lineWidth=2.5; oc.lineJoin='round';
+  oc.shadowColor=color; oc.shadowBlur=12; oc.stroke(); oc.shadowBlur=0;
+  const last=pts[pts.length-1];
+  oc.beginPath(); oc.arc(last[0],last[1],4,0,Math.PI*2); oc.fillStyle=color; oc.fill();
+  oc.beginPath(); oc.arc(last[0],last[1],9,0,Math.PI*2); oc.fillStyle=color+'33'; oc.fill();
+  fadeMask(oc,w,h,pad,pad+cw);
+  ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.drawImage(off,0,0); ctx.restore();
+  ctx.fillStyle='#eef0f8'; ctx.font='bold 12px sans-serif'; ctx.textAlign='left';
+  ctx.fillText(label,pad+4,14);
+  const txt=data[data.length-1].toFixed(auto?1:0)+(auto?'':'%');
+  ctx.font='bold 12px sans-serif';
+  const tw=ctx.measureText(txt).width;
+  ctx.fillStyle='rgba(10,10,18,.85)';
+  if(ctx.roundRect){ ctx.beginPath(); ctx.roundRect(pad+cw-tw-14,4,tw+14,20,10); ctx.fill(); }
+  else ctx.fillRect(pad+cw-tw-14,4,tw+14,20);
+  ctx.fillStyle=color; ctx.fillText(txt,pad+cw-tw-7,18);
+}
+function drawDualChart(id,rd,wr,label){
+  const cv=$(id); if(!cv) return;
+  const B=chartBase(cv); if(!B) return;
+  const {ctx,w,h,dpr}=B;
+  const pad=36,padR=14,top=28,ch=h-top-14,cw=w-pad-padR;
+  const peak=Math.max(Math.max(...rd,0),Math.max(...wr,0));
+  const ymax=Math.max(niceCeil(peak*1.1),0.01);
+  const fmt=v=>v>=10?Math.round(v):v>=1?v.toFixed(1):v.toFixed(2);
+  gridAndFade(ctx,w,h,pad,padR,top,ch,fmt,ymax);
+  if(rd.length<2&&wr.length<2){ ctx.fillStyle='#8b90a8'; ctx.font='12px sans-serif';
+    ctx.fillText('gathering data…',pad+8,top+ch/2); return; }
   function trace(data,color){
+    if(data.length<2) return;
     const pts=data.map((v,i)=>[pad+cw*i/Math.max(data.length-1,1),
       top+ch*(1-Math.min(Math.max(v,0),ymax)/ymax)]);
-    const grad=ctx.createLinearGradient(0,top,0,top+ch+14);
+    const off=document.createElement('canvas'); off.width=w*dpr; off.height=h*dpr;
+    const oc=off.getContext('2d'); oc.setTransform(dpr,0,0,dpr,0,0);
+    const grad=oc.createLinearGradient(0,top,0,top+ch+14);
     grad.addColorStop(0,color+'44'); grad.addColorStop(1,color+'00');
-    function line(){
-      ctx.beginPath(); ctx.moveTo(pts[0][0],pts[0][1]);
-      for(let i=1;i<pts.length;i++){
-        const mx=(pts[i-1][0]+pts[i][0])/2, my=(pts[i-1][1]+pts[i][1])/2;
-        ctx.quadraticCurveTo(pts[i-1][0],pts[i-1][1],mx,my);
-      }
-      ctx.lineTo(pts[pts.length-1][0],pts[pts.length-1][1]);
-    }
-    line();
-    ctx.lineTo(pts[pts.length-1][0],top+ch+14);
-    ctx.lineTo(pts[0][0],top+ch+14);
-    ctx.closePath();
-    ctx.fillStyle=grad; ctx.fill();
-    line();
-    ctx.strokeStyle=color; ctx.lineWidth=2.5; ctx.lineJoin='round'; ctx.stroke();
-    const last=pts[pts.length-1];
-    ctx.beginPath(); ctx.arc(last[0],last[1],4,0,Math.PI*2); ctx.fillStyle=color; ctx.fill();
-    ctx.beginPath(); ctx.arc(last[0],last[1],8,0,Math.PI*2); ctx.fillStyle=color+'33'; ctx.fill();
+    smoothPath(oc,pts);
+    oc.lineTo(pts[pts.length-1][0],top+ch+14); oc.lineTo(pts[0][0],top+ch+14);
+    oc.closePath(); oc.fillStyle=grad; oc.fill();
+    smoothPath(oc,pts);
+    oc.strokeStyle=color; oc.lineWidth=2.5; oc.lineJoin='round';
+    oc.shadowColor=color; oc.shadowBlur=10; oc.stroke(); oc.shadowBlur=0;
+    fadeMask(oc,w,h,pad,pad+cw);
+    ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.drawImage(off,0,0); ctx.restore();
   }
-  trace(rd,'#3ddc84');
-  trace(wr,'#b06cff');
-  ctx.fillStyle='#e8e8f0'; ctx.font='bold 12px sans-serif';
-  ctx.fillText(label,pad+4,12);
-  ctx.font='bold 11px sans-serif';
-  const r=(rd[rd.length-1]||0).toFixed(1), wv=(wr[wr.length-1]||0).toFixed(1);
-  ctx.fillStyle='#3ddc84'; ctx.fillText('↓'+r, pad+cw-88, 17);
-  ctx.fillStyle='#b06cff'; ctx.fillText('↑'+wv, pad+cw-42, 17);
-  ctx.fillStyle='#8b8ba3'; ctx.font='10px sans-serif';
-  ctx.fillText('MB/s', pad+cw-14, 17);
+  trace(rd,'#34d399'); trace(wr,'#a78bfa');
+  ctx.fillStyle='#eef0f8'; ctx.font='bold 12px sans-serif'; ctx.textAlign='left';
+  ctx.fillText(label,pad+4,14);
+  ctx.fillStyle='#34d399'; ctx.fillText('↓'+(rd[rd.length-1]||0).toFixed(1),pad+cw-92,17);
+  ctx.fillStyle='#a78bfa'; ctx.fillText('↑'+(wr[wr.length-1]||0).toFixed(1),pad+cw-44,17);
+}
+function drawCoresChart(vals){
+  const cv=$('cores-chart'); if(!cv) return;
+  const B=chartBase(cv); if(!B) return;
+  const {ctx,w,h,dpr}=B;
+  const padL=34,padR=8,top=24,bot=16,ch=h-top-bot,cw=w-padL-padR;
+  ctx.fillStyle='#8b90a8'; ctx.font='bold 10px sans-serif'; ctx.textAlign='left';
+  ctx.fillText('PER-CORE LOAD %',padL,14);
+  ctx.font='10px sans-serif'; ctx.textAlign='right';
+  [100,75,50,25,0].forEach(v=>{
+    const y=top+ch*(1-v/100);
+    ctx.strokeStyle='rgba(255,255,255,.06)';
+    ctx.beginPath(); ctx.moveTo(padL,y); ctx.lineTo(padL+cw,y); ctx.stroke();
+    ctx.fillStyle='#8b90a8'; ctx.fillText(String(v),padL-6,y+3);
+  });
+  const n=vals.length||1, bw=cw/n;
+  const off=document.createElement('canvas'); off.width=w*dpr; off.height=h*dpr;
+  const oc=off.getContext('2d'); oc.setTransform(dpr,0,0,dpr,0,0); oc.textAlign='center';
+  vals.forEach((v,i)=>{
+    const bwid=Math.max(3,bw*0.62), x=padL+i*bw+(bw-bwid)/2;
+    const bh=ch*Math.min(Math.max(v,0),100)/100, y=top+ch-bh;
+    const grad=oc.createLinearGradient(0,y,0,top+ch);
+    grad.addColorStop(0,colFor(v)); grad.addColorStop(1,colFor(v)+'22');
+    oc.fillStyle=grad; oc.fillRect(x,y,bwid,Math.max(bh,1));
+    oc.fillStyle='#8b90a8'; oc.font='9px sans-serif';
+    oc.fillText(String(i),x+bwid/2,top+ch+11);
+  });
+  fadeMask(oc,w,h,padL,padL+cw);
+  ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.drawImage(off,0,0); ctx.restore();
 }
 
-function barRow(container, name, pct){
-  let row=document.getElementById('row-'+name);
-  if(!row){
-    row=document.createElement('div'); row.className='row'; row.id='row-'+name;
-    row.innerHTML='<span class="name"></span><span class="track"><span class="fill"></span></span><span class="pct"></span>';
-    row.querySelector('.name').textContent=name;
-    container.appendChild(row);
-  }
-  row.querySelector('.fill').style.width=Math.min(pct,100)+'%';
-  row.querySelector('.fill').style.background=colFor(pct);
-  row.querySelector('.pct').textContent=pct.toFixed(0)+'%';
-}
+/* ---- tabs ---- */
+const tabEls=document.querySelectorAll('.tab');
+document.querySelectorAll('nav button').forEach(b=>{
+  b.addEventListener('click',()=>{
+    document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('active',x===b));
+    tabEls.forEach(t=>t.classList.toggle('active',t.id==='tab-'+b.dataset.tab));
+  });
+});
 
-// ---- debug plumbing: send anything that goes wrong back to the server ----
+/* ---- debug plumbing ---- */
 function reportDebug(msg){
   fetch('/debug',{method:'POST',body:JSON.stringify({
     t:new Date().toISOString(), ua:navigator.userAgent.slice(0,120), msg:String(msg)
   })}).catch(()=>{});
 }
-window.addEventListener('error', e=>reportDebug('ERR: '+e.message+' @ '+(e.filename||'?')+':'+e.lineno));
-window.addEventListener('unhandledrejection', e=>reportDebug('REJECT: '+e.reason));
+window.addEventListener('error',e=>reportDebug('ERR: '+e.message+' @ '+(e.filename||'?')+':'+e.lineno));
+window.addEventListener('unhandledrejection',e=>reportDebug('REJECT: '+e.reason));
 
 async function refresh(){
   try{
     const r=await fetch('/api'); const d=await r.json(); const h=d.history;
-    document.getElementById('clock').textContent='updated '+d.snap.time;
+    $('clock').textContent='updated '+d.snap.time;
+    const set=(id,t,c)=>{const e=$(id); e.textContent=t; if(c) e.style.color=c;};
+    const bar=(id,p)=>{ $(id).style.width=Math.min(Math.max(p,0),100)+'%'; };
 
-    // CPU
     const cpu=d.snap.cpu;
-    document.getElementById('cpu-val').textContent=cpu.pct.toFixed(0)+'%';
-    document.getElementById('cpu-val').style.color=colFor(cpu.pct);
-    document.getElementById('cpu-sub').textContent='avg over '+cpu.cores+' logical cores';
-    document.getElementById('cpu-freq').textContent=cpu.freq_ghz.toFixed(2)+' GHz';
-    document.getElementById('cpu-cores').textContent=cpu.cores+' logical cores';
-    drawChart('cpu-chart',h.cpu,'#7c9eff','CPU');
-    const list=document.getElementById('cpu-cores-list');
-    cpu.per_core.forEach((p,i)=>barRow(list,'Core '+i,p));
+    set('cpu-val',cpu.pct.toFixed(0)+'%',colFor(cpu.pct)); bar('cpu-bar',cpu.pct);
+    set('cpu-sub','avg over '+cpu.cores+' logical cores');
+    set('cpu-freq',cpu.freq_ghz.toFixed(2)+' GHz');
+    set('cpu-cores',cpu.cores+' logical cores');
+    drawChart('cpu-chart',h.cpu,'#22d3ee','CPU',false);
+    drawCoresChart(cpu.per_core);
 
-    // RAM
     const ram=d.snap.ram, swap=d.snap.swap;
-    document.getElementById('ram-val').textContent=ram.pct.toFixed(0)+'%';
-    document.getElementById('ram-val').style.color=colFor(ram.pct);
-    document.getElementById('ram-sub').textContent=fmtB(ram.used)+' used of '+fmtB(ram.total);
-    document.getElementById('swap-val').textContent=swap.pct.toFixed(0)+'%';
-    document.getElementById('swap-sub').textContent=fmtB(swap.used)+' of '+fmtB(swap.total);
-    drawChart('ram-chart',h.ram,'#7c9eff','RAM');
-    document.getElementById('ram-detail').textContent=
-      'Total:     '+fmtB(ram.total)+'\n'+
-      'In use:    '+fmtB(ram.used)+'\n'+
-      'Available: '+fmtB(ram.avail)+'\n'+
-      'Swap used: '+fmtB(swap.used)+' / '+fmtB(swap.total);
+    set('ram-val',ram.pct.toFixed(0)+'%',colFor(ram.pct)); bar('ram-bar',ram.pct);
+    set('ram-sub',fmtB(ram.used)+' used of '+fmtB(ram.total));
+    set('swap-val',swap.pct.toFixed(0)+'%');
+    set('swap-sub',fmtB(swap.used)+' of '+fmtB(swap.total));
+    drawChart('ram-chart',h.ram,'#a78bfa','RAM',false);
+    set('ram-detail','Total:     '+fmtB(ram.total)+'\nIn use:    '+fmtB(ram.used)+
+      '\nAvailable: '+fmtB(ram.avail)+'\nSwap used: '+fmtB(swap.used)+' / '+fmtB(swap.total));
 
-    // GPU
     const g=d.snap.gpu;
-    const gEls=['gpu-val','vram-val','gpu-temp'];
     if(!g){
-      gEls.forEach(id=>document.getElementById(id).textContent='N/A');
-      document.getElementById('vram-sub').textContent='nvidia-smi unavailable';
+      ['gpu-val','vram-val','gpu-temp'].forEach(id=>set(id,'N/A'));
+      set('vram-sub','nvidia-smi unavailable'); bar('gpu-bar',0); bar('vram-bar',0);
     }else{
-      document.getElementById('gpu-val').textContent=g.util.toFixed(0)+'%';
-      document.getElementById('gpu-val').style.color=colFor(g.util);
+      set('gpu-val',g.util.toFixed(0)+'%',colFor(g.util)); bar('gpu-bar',g.util);
       const vp=g.vram_used_mb/g.vram_total_mb*100;
-      document.getElementById('vram-val').textContent=vp.toFixed(0)+'%';
-      document.getElementById('vram-val').style.color=colFor(vp);
-      document.getElementById('vram-sub').textContent=fmtB(g.vram_used_mb*1048576)+' of '+fmtB(g.vram_total_mb*1048576);
-      document.getElementById('gpu-temp').textContent=g.temp.toFixed(0)+' °C';
+      set('vram-val',vp.toFixed(0)+'%'); bar('vram-bar',vp);
+      set('vram-sub',fmtB(g.vram_used_mb*1048576)+' of '+fmtB(g.vram_total_mb*1048576));
+      set('gpu-temp',g.temp.toFixed(0)+' °C');
     }
-    drawChart('gpu-chart',h.gpu,'#7c9eff','GPU');
-    drawChart('vram-chart',h.vram,'#b06cff','VRAM');
+    drawChart('gpu-chart',h.gpu,'#f472b6','GPU',false);
+    drawChart('vram-chart',h.vram,'#a78bfa','VRAM',false);
 
-    // WiFi + live network speed
-    const colSig = s => s>=70?'#3ddc84':s>=50?'#ffb74d':'#ff5252';
-    const fmtSpeed = m => m>=1 ? m.toFixed(1)+' Mbps' : (m*1000).toFixed(0)+' Kbps';
+    // HOME gauges
+    drawGauge('home-cpu-g',cpu.pct,colFor(cpu.pct));
+    set('home-cpu-sub',cpu.pct.toFixed(0)+'% · '+cpu.freq_ghz.toFixed(2)+' GHz · '+cpu.cores+' cores');
+    drawGauge('home-ram-g',ram.pct,colFor(ram.pct));
+    set('home-ram-sub',fmtB(ram.used)+' / '+fmtB(ram.total)+' · '+ram.pct.toFixed(0)+'%');
+    if(g){
+      drawGauge('home-gpu-g',g.util,colFor(g.util));
+      set('home-gpu-sub',g.util.toFixed(0)+'% · VRAM '+fmtB(g.vram_used_mb*1048576)+
+        ' / '+fmtB(g.vram_total_mb*1048576)+' · '+g.temp.toFixed(0)+' °C');
+    }else{ drawGauge('home-gpu-g',0,'#fb7185'); set('home-gpu-sub','nvidia-smi unavailable'); }
+    const det=[];
+    for(const k in (d.snap.disks||{})){
+      const dv=d.snap.disks[k];
+      if(dv) det.push('Drive '+k+':  '+dv.pct.toFixed(0)+'% used · '+fmtB(dv.used)+' of '+fmtB(dv.total));
+    }
+    if(d.snap.wifi&&d.snap.wifi.ssid)
+      det.push('WiFi:  '+d.snap.wifi.ssid+' · signal '+parseFloat(d.snap.wifi.signal||0).toFixed(0)+'%');
+    if(d.snap.net)
+      det.push('Network:  ↓'+d.snap.net.down_mbps.toFixed(1)+' / ↑'+d.snap.net.up_mbps.toFixed(1)+' Mbps');
+    set('home-detect',det.join('\n')||'no extra components reported');
+
+    // WiFi + network
+    const colSig=s=>s>=70?'#34d399':s>=50?'#fbbf24':'#fb7185';
+    const fmtSpeed=m=>m>=1?m.toFixed(1)+' Mbps':(m*1000).toFixed(0)+' Kbps';
     const w=d.snap.wifi, n=d.snap.net;
-    document.getElementById('net-down').textContent = n ? fmtSpeed(n.down_mbps) : '--';
-    document.getElementById('net-up').textContent = n ? fmtSpeed(n.up_mbps) : '--';
-    drawChart('net-down-chart', h.net_down||[], '#3ddc84', 'Download', true);
-    drawChart('net-up-chart', h.net_up||[], '#b06cff', 'Upload', true);
+    set('net-down',n?fmtSpeed(n.down_mbps):'--');
+    set('net-up',n?fmtSpeed(n.up_mbps):'--');
+    drawChart('net-down-chart',h.net_down||[],'#34d399','Download',true);
+    drawChart('net-up-chart',h.net_up||[],'#a78bfa','Upload',true);
     if(!w){
-      document.getElementById('wifi-ssid').textContent='Off';
-      document.getElementById('wifi-net-sub').textContent='No connected Wi-Fi network';
-      document.getElementById('wifi-signal').textContent='N/A';
-      document.getElementById('wifi-signal-sub').textContent='';
-      document.getElementById('wifi-detail').textContent='Wi-Fi not connected or unavailable';
+      set('wifi-ssid','Off'); set('wifi-net-sub','No connected Wi-Fi network');
+      set('wifi-signal','N/A'); set('wifi-signal-sub',''); bar('wifi-bar',0);
+      set('wifi-detail','Wi-Fi not connected or unavailable');
     }else{
-      document.getElementById('wifi-ssid').textContent=w.ssid||'?';
-      document.getElementById('wifi-net-sub').textContent='band '+w.band+' · channel '+w.channel+' · '+w.radio;
+      set('wifi-ssid',w.ssid||'?');
+      set('wifi-net-sub','band '+w.band+' · channel '+w.channel+' · '+w.radio);
       const sig=parseFloat(w.signal||0);
-      document.getElementById('wifi-signal').textContent=sig.toFixed(0)+'%';
-      document.getElementById('wifi-signal').style.color=colSig(sig);
-      document.getElementById('wifi-signal-sub').textContent='RSSI '+w.rssi+' dBm (0 = best)';
-      document.getElementById('wifi-detail').textContent=
-        'Adapter:  '+(w.adapter||'?')+'\n'+
-        'Band:     '+w.band+'\n'+
-        'Channel:  '+w.channel+'\n'+
-        'Radio:    '+w.radio+'\n'+
-        'Signal:   '+w.signal+'% (RSSI '+w.rssi+' dBm)';
+      set('wifi-signal',sig.toFixed(0)+'%',colSig(sig)); bar('wifi-bar',sig);
+      set('wifi-signal-sub','RSSI '+w.rssi+' dBm (0 = best)');
+      set('wifi-detail','Adapter:  '+(w.adapter||'?')+'\nBand:     '+w.band+
+        '\nChannel:  '+w.channel+'\nRadio:    '+w.radio+
+        '\nSignal:   '+w.signal+'% (RSSI '+w.rssi+' dBm)');
     }
 
-    // Storage — C, E, F only (each isolated so one failure can't stop the others)
+    // Storage
     const summary=[];
-    const keys=['C:','E:','F:'];
-    const paths={'C:':'C:\\','E:':'E:\\','F:':'F:\\'};
-    keys.forEach(k=>{
+    ['C:','E:','F:'].forEach(k=>{
       try{
-        const dv=d.snap.disks[paths[k]];
-        const el=document.getElementById(k[0].toLowerCase()+'-val');
-        const sub=document.getElementById(k[0].toLowerCase()+'-sub');
-        const ch=document.getElementById(k[0].toLowerCase()+'-chart');
-        if(!dv){ el.textContent='N/A'; sub.textContent='drive not available'; return; }
-        el.textContent=dv.pct.toFixed(0)+'%';
-        el.style.color=colFor(dv.pct);
-        const io=d.snap.io&&d.snap.io[paths[k]];
+        const p=k[0]+':\\';
+        const dv=d.snap.disks[p];
+        const L=k[0].toLowerCase();
+        if(!dv){ set(L+'-val','N/A'); set(L+'-sub','drive not available'); bar(L+'-bar',0); return; }
+        set(L+'-val',dv.pct.toFixed(0)+'%',colFor(dv.pct)); bar(L+'-bar',dv.pct);
+        const io=d.snap.io&&d.snap.io[p];
         const rate=io?('  ·  ↓ '+io.read_mbps.toFixed(1)+' read / ↑ '+io.write_mbps.toFixed(1)+' write MB/s'):'  ·  measuring…';
-        sub.textContent=fmtB(dv.used)+' used · '+fmtB(dv.free)+' free'+rate;
-        drawDualChart(ch.id,h[k[0]+'_read']||[],h[k[0]+'_write']||[],'Drive '+k+' activity');
+        set(L+'-sub',fmtB(dv.used)+' used · '+fmtB(dv.free)+' free'+rate);
+        drawDualChart(L+'-chart',h[L+'_read']||[],h[L+'_write']||[],'Drive '+k+' activity');
         summary.push(k+' '+dv.pct.toFixed(0)+'%');
       }catch(err){ reportDebug('DISK LOOP '+k+' THREW: '+err.message); }
     });
-    document.getElementById('disk-summary-text').textContent=summary.join('  ·  ');
-  }catch(e){ reportDebug('REFRESH THREW: '+e.message+' | '+(e.stack||'').split('\n')[1]); }
+    set('disk-summary-text',summary.join('  ·  '));
+  }catch(e){ reportDebug('REFRESH THREW: '+e.message+' | '+((e.stack||'').split('\n')[1]||'')); }
 }
 function updateScreen(){
-  // only poll while the Screen tab is visible (saves phone data)
-  const tab=document.getElementById('tab-screen');
+  const tab=$('tab-screen');
   if(!tab||!tab.classList.contains('active')) return;
-  const pair=(n,path)=>{
-    const img=document.getElementById('screen'+n+'-img');
+  const pair=(num,path)=>{
+    const img=$('screen'+num+'-img');
     const probe=new Image();
     probe.onload=()=>{
       img.src=probe.src;
-      img.style.height='auto';
-      const d=new Date();
-      document.getElementById('screen'+n+'-time').textContent=
-        d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
-      document.getElementById('screen'+n+'-sub').textContent=
-        probe.width+'×'+probe.height+' · tap for full size · refreshes every 4s';
+      $('screen'+num+'-time').textContent=
+        new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
+      $('screen'+num+'-sub').textContent=probe.width+'×'+probe.height+' · tap for full size · refreshes every 4s';
     };
-    probe.onerror=()=>{ /* no monitor / not ready yet — keep last image */ };
+    probe.onerror=()=>{};
     probe.src=path+'?t='+Date.now();
   };
-  pair(1,'/screen.jpg');
-  pair(2,'/screen2.jpg');
+  pair(1,'/screen.jpg'); pair(2,'/screen2.jpg');
 }
-setInterval(updateScreen, 4000);
-
+setInterval(updateScreen,4000);
 refresh();
-setInterval(refresh, 2000);
+setInterval(refresh,2000);
 </script>
 </body>
 </html>

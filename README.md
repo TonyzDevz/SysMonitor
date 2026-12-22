@@ -26,7 +26,7 @@ The top of SystemWeb.py holds the main settings. PORT is 5072. UPDATE_INTERVAL i
 
 ## Files
 
-SystemWeb.py is the whole application: server, dashboard and screen capture. SystemWeb_v1.py is a backup of the original design in case a rollback is ever needed. SystemWeb_watch.vbs is the watchdog script that relaunches the server if it ever exits. SystemWeb_history.json stores chart history between restarts and is generated at runtime. monitor_debug.log collects client side errors reported by the dashboard and is also generated at runtime. The tests folder holds stress test scripts for the CPU, RAM, GPU, disk and network, plus a screen capture performance measurement and a drive mapping helper.
+SystemWeb.py is the whole application: server, dashboard and screen capture. SystemWeb_v2.py is the preserved V2.209 dashboard (rollback copy). SystemWeb_v1.py is a backup of the original design. SystemWeb_watch.vbs is the watchdog script that relaunches the server if it ever exits. SystemWeb_history.json stores chart history between restarts and is generated at runtime. monitor_debug.log collects client side errors reported by the dashboard and is also generated at runtime. The tests folder holds stress test scripts for the CPU, RAM, GPU, disk and network, plus a screen capture performance measurement and a drive mapping helper.
 
 ## Running
 
@@ -66,4 +66,8 @@ If the page will not load, check that pythonw is running and that port 5072 answ
 
 ## Version
 
-The current version is V2.209. Recent milestones include the storage activity charts, dual monitor screen capture, chart history persistence, chart axis label spacing fixes and the relocation of all project files into E:\_Projects\SySmonitor with a git repository initialized.
+The current version is **V3.000 — Aurora Glass Edition**: animated aurora backdrop, glassmorphism cards, gradient gauge rings on the Home overlay, glow-stroke charts with faded ends, staggered tab entrance animations and a floating pill navigation bar. All V2.209 features (per-core graph, centered layout, edge-fade charts, Home hardware overlay) are carried forward.
+
+The previous **V2.209** is preserved two ways for rollback: the file copy `SystemWeb_v2.py` in this folder, and the git history. To roll back: stop the server, copy `SystemWeb_v2.py` over `SystemWeb.py`, start again — the watchdog picks up whichever file is in place.
+
+Recent milestones: V3.000 aurora glass rewrite · V2.209.x home hardware overlay, per-core graph with % scale, centered layouts, graph edge fades · V2.209 storage activity charts, dual monitor screen capture, chart history persistence.
